@@ -1,0 +1,231 @@
+@import "tailwindcss";
+
+/* Locked design tokens. Light is the default; dark follows the system unless a stored choice overrides it. */
+:root {
+  --bg: #fbf8f1;
+  --surface: #ffffff;
+  --text: #14213d;
+  --muted: #4b5563;
+  --paid: #0b6b45;
+  --on-paid: #ffffff;
+  --pending: #8a5300;
+  --stopped: #b42318;
+  --border: #e4ded0;
+  --wash: #f3eee2;
+  --paid-wash: #e4f1ea;
+  --pending-wash: #f8ecd9;
+  --stopped-wash: #fbe7e4;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1420;
+    --surface: #161e2e;
+    --text: #f3f0e8;
+    --muted: #a8b0be;
+    --paid: #4ed6a0;
+    --on-paid: #0e1420;
+    --pending: #f5b84b;
+    --stopped: #ff8a80;
+    --border: #2a3446;
+    --wash: #1b2536;
+    --paid-wash: #15332b;
+    --pending-wash: #3a2f1a;
+    --stopped-wash: #3a2124;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1420;
+  --surface: #161e2e;
+  --text: #f3f0e8;
+  --muted: #a8b0be;
+  --paid: #4ed6a0;
+  --on-paid: #0e1420;
+  --pending: #f5b84b;
+  --stopped: #ff8a80;
+  --border: #2a3446;
+  --wash: #1b2536;
+  --paid-wash: #15332b;
+  --pending-wash: #3a2f1a;
+  --stopped-wash: #3a2124;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-paid: var(--paid);
+  --color-on-paid: var(--on-paid);
+  --color-pending: var(--pending);
+  --color-stopped: var(--stopped);
+  --color-line: var(--border);
+  --color-wash: var(--wash);
+  --color-paid-wash: var(--paid-wash);
+  --color-pending-wash: var(--pending-wash);
+  --color-stopped-wash: var(--stopped-wash);
+  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius-card: 10px;
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.hash {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--paid);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0 1.25rem;
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--paid);
+  color: var(--on-paid);
+}
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--paid) 86%, var(--text));
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+.btn-ghost:hover:not(:disabled) {
+  border-color: var(--text);
+}
+.btn-danger {
+  background: transparent;
+  color: var(--stopped);
+  border-color: var(--stopped);
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--stopped-wash);
+}
+.btn-sm {
+  min-height: 44px;
+  padding: 0 0.9rem;
+  font-size: 0.9375rem;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.receipt {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  border-top: 3px solid var(--paid);
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.5rem;
+}
+.skip-link:focus {
+  left: 0.5rem;
+  z-index: 50;
+  background: var(--surface);
+  padding: 0.5rem 0.75rem;
+}
+
+@keyframes land {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.land {
+  animation: land 260ms ease-out;
+}
+@keyframes bump {
+  0% {
+    color: var(--paid);
+  }
+  100% {
+    color: inherit;
+  }
+}
+.bump {
+  animation: bump 700ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
