@@ -47,7 +47,7 @@ export function PayInvoice({ employerPubkey }: { employerPubkey: string | null }
           <span className="hash">/api/operator/open-channel</span>.
         </p>
         <p className="text-sm text-muted">
-          Limits: 3 attempts an hour for each visitor (failed ones count), 5 CKB each, 50 CKB a day for everyone. If there is no route you
+          Limits: 3 attempts an hour for each visitor (failed claimed payouts count), 5 CKB each, 50 CKB a day for everyone. If there is no route you
           get that exact error, and nothing is faked.
         </p>
         {employerPubkey && (

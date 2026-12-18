@@ -1,7 +1,7 @@
 # Styca
 Get paid for every hour you work, the moment the hour ends. No fees.
 Try it in 60 seconds, no sign-up: https://styca-production.up.railway.app/judges
-Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 65 ms from send to settle, about 100 ms from hour end to paid, $0.00 in fees; the live medians are on /proof).
+Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 65 ms from send to settle, about 0.1 s from hour end to paid, $0.00 in fees; the live medians are on /proof).
 Proof Line: every payment made by this app is a real Fiber testnet payment, listed at https://styca-production.up.railway.app/proof. Final test run for this version: 28 of 28 unit tests, 5 of 5 tests against two real fnn nodes, 58 of 58 Playwright tests (29 at 390 px and 29 at 1366 px, including 24 Axe checks of every page in light and dark with zero violations), and the copy check passed on 64 files.
 Why: early-pay apps charge $1.50 to $9.74 per transfer (South Carolina report, 2026).
 How: each finished hour is paid over Fiber Network on CKB testnet, settling in about 0.1 seconds (measured) for almost nothing.
@@ -27,7 +27,7 @@ Styca pays each hour the moment it ends, with a $0.00 fee and a receipt. During 
 
 Paying every hour only works if each payment is instant and costs nothing. A bank transfer takes days. An on-chain transaction for every hour costs a fee each time and waits for a block. With Fiber Network, the shop and the worker open one channel on CKB, once. After that each hourly payment settles between their two Fiber nodes off chain, in well under a second, and between two directly connected nodes the fee is zero. The chain is touched again only when the channel closes.
 
-Measured with both nodes on one machine: about 65 ms from `send_payment` to `Success` and about 100 ms from the end of an hour to the money being in the worker node's balance, fee 0 shannons on every payment. The live medians are computed from the payment log on [/proof](https://styca-production.up.railway.app/proof).
+Measured with both nodes on one machine: about 65 ms from `send_payment` to `Success` and about 0.1 s from the end of an hour to the money being in the worker node's balance, fee 0 shannons on every payment. The live medians are computed from the payment log on [/proof](https://styca-production.up.railway.app/proof).
 
 ## Screenshots
 
@@ -106,7 +106,7 @@ npm run test:e2e       # Playwright at 390 px and desktop, including a real demo
 npm run check:copy     # no em or en dashes anywhere, no banned words in user-facing copy
 ```
 
-Latest run: 20 unit tests, 5 real Fiber tests and 56 Playwright checks (28 at 390 px and 28 on desktop, including axe accessibility audits in light and dark), all passing. The balance line on a receipt reads the shared demo channel, so if several visitors are paid at the same moment it can include their payments too.
+Latest run: 28 unit tests, 5 real Fiber tests and 58 Playwright checks (29 at 390 px and 29 at 1366 px, including 24 Axe accessibility audits in light and dark with zero violations), all passing. The balance line on a receipt reads the shared demo channel, so if several visitors are paid at the same moment it can include their payments too.
 
 ## Deploy
 

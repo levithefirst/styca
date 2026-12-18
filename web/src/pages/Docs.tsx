@@ -151,7 +151,7 @@ export function Docs() {
           <h3>Measured</h3>
           <p>
             With both nodes on one machine, payments settle in about 65 ms from <code>send_payment</code> to <code>Success</code>, and an hour is
-            paid about 100 ms after it ends. The live medians are on the home page and on <Link to="/proof">/proof</Link>, computed from the payment log.
+            paid about 0.1 s after it ends. The live medians are on the home page and on <Link to="/proof">/proof</Link>, computed from the payment log.
           </p>
         </section>
 
