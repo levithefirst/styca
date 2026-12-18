@@ -179,8 +179,9 @@ function ShiftView({
 
   return (
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
+      <div className="contents lg:flex lg:flex-col lg:gap-5">
       {/* Employer */}
-      <section className="panel p-5 sm:p-6" aria-labelledby="emp-h">
+      <section className="panel order-1 p-5 sm:p-6" aria-labelledby="emp-h">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="emp-h" className="text-2xl">
             <span className="block font-sans text-sm font-semibold uppercase tracking-wide text-muted">Employer</span>
@@ -246,7 +247,9 @@ function ShiftView({
           </div>
         )}
 
-        <div className="mt-6 border-t border-line pt-4">
+      </section>
+
+      <section className="panel order-3 p-5 sm:p-6" aria-label="Payroll float and channel">        
           <p className="font-semibold">Payroll float</p>
           <p className="num mt-1 text-2xl font-display">{statusFloat === null ? "..." : ckb(statusFloat, 0)}</p>
           <p className="text-sm text-muted">Money the cafe has ready in its Fiber channel to pay hours. Nothing is held back from Maya.</p>
@@ -254,11 +257,12 @@ function ShiftView({
             <ChannelFacts channelId={channel?.channelId ?? shift.channelId} fundingTx={channel?.fundingTx ?? null}
               employerCkb={channel?.employerBalanceCkb ?? null} workerCkb={channel?.workerBalanceCkb ?? null} />
           </div>
-        </div>
-      </section>
+              </section>
+
+      </div>
 
       {/* Worker */}
-      <section className="panel p-5 sm:p-6" aria-labelledby="wrk-h">
+      <section className="panel order-2 p-5 sm:p-6 lg:self-start" aria-labelledby="wrk-h">
         <h2 id="wrk-h" className="text-2xl">
           <span className="block font-sans text-sm font-semibold uppercase tracking-wide text-muted">Worker</span>
           Maya
@@ -300,19 +304,13 @@ function ShiftView({
         </div>
       </section>
 
-      <section className="panel p-5 sm:p-6 lg:col-span-2" aria-labelledby="log-h">
+      <section className="panel order-4 p-5 sm:p-6 lg:col-span-2" aria-labelledby="log-h">
         <h2 id="log-h" className="text-xl">What happened</h2>
         <ol className="mt-3 space-y-2 text-[0.95rem]">
-          {shift.events.map((e, i) => (
+          {timeline(shift, groups).map((e, i) => (
             <li key={i} className="grid grid-cols-[5.5rem_1fr] gap-2">
               <span className="num text-muted">{time(e.at)}</span>
-              <span>{e.detail ?? e.type}</span>
-            </li>
-          ))}
-          {groups.filter((g) => g.done).map((g) => (
-            <li key={"h" + g.hour} className="grid grid-cols-[5.5rem_1fr] gap-2">
-              <span className="num text-muted">{time(g.closing?.paidAt ?? null)}</span>
-              <span className="flex items-center gap-1.5"><Check size={16} className="text-paid" /> Hour {g.hour} paid in full: {usd(g.paidCents)}{g.closing?.recovered ? " (paid once after restart)" : ""}.</span>
+              <span className="flex gap-1.5">{e.paid && <Check size={16} className="mt-1 shrink-0 text-paid" />}{e.text}</span>
             </li>
           ))}
         </ol>
@@ -320,6 +318,21 @@ function ShiftView({
       </section>
     </div>
   );
+}
+
+function timeline(shift: Shift, groups: ReturnType<typeof groupHours>) {
+  const items: { at: number; text: string; paid: boolean }[] = shift.events
+    .filter((e) => e.type !== "recovered")
+    .map((e) => ({ at: e.at, text: e.detail ?? e.type, paid: false }));
+  for (const g of groups) {
+    if (!g.done || !g.closing?.paidAt) continue;
+    items.push({
+      at: g.closing.paidAt,
+      text: `Hour ${g.hour} paid in full: ${usd(g.paidCents)}${g.closing.recovered ? " (paid once, after the restart)" : ""}.`,
+      paid: true,
+    });
+  }
+  return items.sort((a, b) => a.at - b.at);
 }
 
 export function FeeTable() {
