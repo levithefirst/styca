@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { Engine } from "../../server/src/engine.ts";
-import { createServer } from "../../server/src/http.ts";
+import { createServer, csvCell } from "../../server/src/http.ts";
 import { Ledger } from "../../server/src/db.ts";
 import type { Config } from "../../server/src/config.ts";
 import { FakeNetwork, fakeNode } from "./fake-fiber.ts";
@@ -453,5 +453,119 @@ describe("pay your own invoice", () => {
     });
     expect(net.settled).toHaveLength(0);
     expect(ledger.proof("test", 10, 0, "external")).toHaveLength(0);
+  });
+});
+
+describe("round 2 fixes", () => {
+  const CKB = (n: number) => n * 1e8;
+
+  for (const lag of [0, 3, 50]) {
+    it(`never records the same worker balance before and after a positive payment (channel read lags ${lag} reads)`, async () => {
+      const net = new FakeNetwork();
+      net.lagReads = lag;
+      const { engine, ledger } = await boot(net);
+      const s = engine.startShift("judges", "a");
+      await advance(engine, 4_000);
+      engine.setEmployerOnline(s.id, false);
+      await advance(engine, 8_000); // hour 1 closes while the employer server is off
+      engine.setEmployerOnline(s.id, true); // and is paid after the restart
+      await advance(engine, 3_000);
+      const rows = ledger.payoutsForShift(s.id).filter((r) => r.status === "paid");
+      const tick1 = rows.find((r) => r.kind === "tick" && r.tick === 1)!;
+      const recovered = rows.find((r) => r.kind === "hour" && r.hour === 1)!;
+      expect(recovered.recovered).toBe(1);
+      for (const r of [tick1, recovered]) {
+        expect(r.bal_before).not.toBeNull();
+        expect(r.bal_after).not.toBeNull();
+        expect(r.bal_after).not.toBe(r.bal_before);
+        expect(r.bal_after! - r.bal_before!).toBeGreaterThan(0);
+      }
+      // with a lag the node shows within the retries, the stored delta is the real one
+      if (lag < 5) {
+        expect(tick1.bal_after! - tick1.bal_before!).toBe(tick1.amount);
+        expect(recovered.bal_after! - recovered.bal_before!).toBe(recovered.amount);
+      }
+      // the paycheck view carries the same numbers, and they differ
+      const hourOne = ledger.paychecks("test", 10).find((p) => p.hour === 1)!;
+      expect(hourOne.bal_before).not.toBe(hourOne.bal_after);
+    });
+  }
+
+  it("lets exactly one of three simultaneous starts from the same visitor through", async () => {
+    const net = new FakeNetwork();
+    const { engine } = await boot(net, { startCooldownMs: 15_000, maxRunningShifts: 5 });
+    const results = await Promise.allSettled([
+      engine.startShiftGuarded("judges", "same"),
+      engine.startShiftGuarded("judges", "same"),
+      engine.startShiftGuarded("judges", "same"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+    expect(rejected).toHaveLength(2);
+    for (const r of rejected) expect(r.reason).toMatchObject({ status: 429, message: expect.stringMatching(/Try again in/) });
+  });
+
+  it("gives the cooldown back when a start fails afterwards", async () => {
+    const net = new FakeNetwork();
+    net.balances.employer = CKB(100); // far too little float for a shift
+    const { engine } = await boot(net, { startCooldownMs: 15_000 });
+    await expect(engine.startShiftGuarded("judges", "same")).rejects.toMatchObject({ status: 503 });
+    net.balances.employer = CKB(3000);
+    await engine.refreshNodes();
+    await expect(engine.startShiftGuarded("judges", "same")).resolves.toBeDefined();
+  });
+
+  it("neutralizes spreadsheet formulas in CSV cells and still quotes normally", () => {
+    expect(csvCell("=HYPERLINK(\"x\")")).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell("+1")).toBe("'+1");
+    expect(csvCell("-2+3")).toBe("'-2+3");
+    expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
+    expect(csvCell("Maya")).toBe("Maya");
+    expect(csvCell("a,b")).toBe('"a,b"');
+    expect(csvCell(12.5)).toBe("12.5");
+    expect(csvCell(null)).toBe("");
+    expect(csvCell("0xabc")).toBe("0xabc");
+  });
+
+  it("counts failed outside invoice attempts toward the hourly limit", async () => {
+    const net = new FakeNetwork();
+    const { engine } = await boot(net);
+    const { FiberRpcError } = await import("../../server/src/fiber.ts");
+    net.beforeSend = () => {
+      throw new FiberRpcError("no path found", -32000);
+    };
+    const make = async () => (await fakeNode(net, "worker").newInvoice(CKB(1), "x")).invoice_address;
+    for (let i = 0; i < 3; i++) await expect(engine.payExternal(await make(), "same")).rejects.toMatchObject({ status: 422 });
+    net.beforeSend = null;
+    await expect(engine.payExternal(await make(), "same")).rejects.toMatchObject({ status: 429 });
+    // another visitor is not affected
+    await expect(engine.payExternal(await make(), "other")).resolves.toMatchObject({ status: "paid" });
+  });
+
+  it("serializes outside payouts with each other and with shift starts", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net, { maxRunningShifts: 5 });
+    // twelve visitors paying 5 CKB at once against a 50 CKB daily limit: exactly ten get through
+    const invoices = await Promise.all(
+      Array.from({ length: 12 }, async () => (await fakeNode(net, "worker").newInvoice(CKB(5), "x")).invoice_address),
+    );
+    const outs = await Promise.allSettled(invoices.map((inv, i) => engine.payExternal(inv, `v${i}`)));
+    expect(outs.filter((r) => r.status === "fulfilled")).toHaveLength(10);
+    for (const r of outs.filter((x) => x.status === "rejected")) {
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ status: 429 });
+    }
+    expect(ledger.proof("test", 100, 0, "external")).toHaveLength(10);
+
+    // a shift start and an outside payout cannot both spend the same last bit of float
+    const net2 = new FakeNetwork();
+    net2.balances.employer = CKB(543); // a shift needs 540, an outside invoice 5
+    const second = await boot(net2, { maxRunningShifts: 5 }).catch(() => null);
+    expect(second).not.toBeNull();
+    const inv = (await fakeNode(net2, "worker").newInvoice(CKB(5), "x")).invoice_address;
+    const both = await Promise.allSettled([
+      second!.engine.startShiftGuarded("judges", "a"),
+      second!.engine.payExternal(inv, "b"),
+    ]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   });
 });

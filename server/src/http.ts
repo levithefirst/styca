@@ -51,7 +51,8 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 }
 
 function clientKey(req: http.IncomingMessage): string {
-  const fwd = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+  // the proxy appends the address it saw, so the rightmost entry is the one we can trust
+  const fwd = String(req.headers["x-forwarded-for"] ?? "").split(",").pop()?.trim() ?? "";
   const ip = fwd || req.socket.remoteAddress || "unknown";
   return createHash("sha256").update(ip).digest("hex").slice(0, 16);
 }
@@ -173,8 +174,10 @@ const CSV_COLS = [
   "channel_id",
 ] as const;
 
-function csvCell(v: string | number | null): string {
-  const t = v === null ? "" : String(v);
+/** Formula characters at the start of a text cell are neutralized so exports are safe in Excel and Google Sheets. */
+export function csvCell(v: string | number | null): string {
+  let t = v === null ? "" : String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t;
   return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 

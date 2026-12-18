@@ -14,6 +14,9 @@ export class FakeNetwork {
   /** Throw before send_payment does anything. */
   beforeSend: ((invoice: string) => void) | null = null;
   n = 0;
+  /** After each settled payment, list_channels keeps showing the old balances for this many reads. */
+  lagReads = 0;
+  stale: { balances: Record<string, number>; left: number } | null = null;
 }
 
 export function fakeNode(net: FakeNetwork, name: "employer" | "worker"): FiberLike {
@@ -24,11 +27,13 @@ export function fakeNode(net: FakeNetwork, name: "employer" | "worker"): FiberLi
       return { version: "test", commit_hash: "test", pubkey, default_funding_lock_script: { code_hash: "0x", hash_type: "type", args: "0x" }, channel_count: "0x1", peers_count: "0x1" };
     },
     async listChannels() {
+      const b = net.stale && net.stale.left > 0 ? net.stale.balances : net.balances;
+      if (net.stale && net.stale.left > 0) net.stale.left--;
       return [{
         channel_id: "0xchan", channel_outpoint: "0x" + "ab".repeat(32) + "00000000", pubkey: "03bb",
         state: { state_name: "ChannelReady" },
-        local_balance: "0x" + BigInt(net.balances[name]).toString(16),
-        remote_balance: "0x" + BigInt(net.balances[other]).toString(16),
+        local_balance: "0x" + BigInt(b[name]).toString(16),
+        remote_balance: "0x" + BigInt(b[other]).toString(16),
         offered_tlc_balance: "0x0", received_tlc_balance: "0x0", is_acceptor: false, enabled: true, created_at: "0x0",
       }];
     },
@@ -55,6 +60,7 @@ export function fakeNode(net: FakeNetwork, name: "employer" | "worker"): FiberLi
         return { payment_hash: hash, status: "Failed", created_at: "0x0", last_updated_at: "0x0", fee: "0x0", failed_error: "no balance" };
       }
       inv.paid = true;
+      if (net.lagReads > 0) net.stale = { balances: { ...net.balances }, left: net.lagReads };
       net.balances[name] -= inv.amount;
       net.balances[inv.payee] += inv.amount;
       net.payments.set(hash, { status: "Success", payer: name });

@@ -280,12 +280,20 @@ export class Ledger {
     this.db.prepare("UPDATE payouts SET client = ? WHERE key = ?").run(client, key);
   }
 
-  /** External payouts started by one client since a time (any status except failed). */
+  /** External payouts attempted by one client since a time. Failed attempts count too, so retries cannot dodge the limit. */
   countExternalSince(client: string, since: number): number {
     const r = this.db
-      .prepare("SELECT COUNT(*) AS n FROM payouts WHERE kind = 'external' AND client = ? AND created_at >= ? AND status != 'failed'")
+      .prepare("SELECT COUNT(*) AS n FROM payouts WHERE kind = 'external' AND client = ? AND created_at >= ?")
       .get(client, since) as { n: number };
     return r.n;
+  }
+
+  /** Shannons of outside payouts that are claimed but not settled yet. */
+  pendingExternalShannons(): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(amount),0) AS s FROM payouts WHERE kind = 'external' AND status IN ('new','invoiced','sent')")
+      .get() as { s: number };
+    return r.s;
   }
 
   /** CKB (shannons) sent to outside invoices since a time, counting anything that may still settle. */

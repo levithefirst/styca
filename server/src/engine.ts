@@ -230,18 +230,50 @@ export class Engine {
    * burst of starts gets a clean 201 or 429 and can never overcommit the float.
    */
   async startShiftGuarded(mode: Mode, client: string): Promise<StartedShift> {
-    const run = async () => {
-      if (!(this.channel.ok && this.now() - this.channel.checkedAt < 2000)) {
-        await Promise.race([this.refreshNodes(), sleep(1500)]);
+    return this.withLock(async () => {
+      // the cooldown is checked and stamped before any await, so a second start from the
+      // same visitor in the same tick always sees the stamp
+      const rollback = this.claimCooldown(client);
+      try {
+        if (!(this.channel.ok && this.now() - this.channel.checkedAt < 2000)) {
+          await Promise.race([this.refreshNodes(), sleep(1500)]);
+        }
+        return this.startShift(mode, client, true);
+      } catch (e) {
+        rollback();
+        throw e;
       }
-      return this.startShift(mode, client);
-    };
-    const p = this.startLock.then(run, run);
+    });
+  }
+
+  /** Runs `fn` after every earlier locked step has finished (shift starts and outside payouts). */
+  private withLock<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.startLock.then(fn, fn);
     this.startLock = p.then(
       () => undefined,
       () => undefined,
     );
     return p;
+  }
+
+  /**
+   * Checks the per visitor cooldown and, in the same synchronous step, stamps it.
+   * Returns a function that undoes the stamp if the start fails afterwards.
+   */
+  private claimCooldown(client: string): () => void {
+    const now = this.now();
+    const last = this.lastStartByClient.get(client);
+    if (last !== undefined && now - last < this.cfg.startCooldownMs) {
+      const wait = Math.ceil((this.cfg.startCooldownMs - (now - last)) / 1000);
+      throw new StartError(429, `You just started a shift. Try again in ${wait} seconds.`);
+    }
+    this.lastStartByClient.set(client, now);
+    if (this.lastStartByClient.size > 5000) this.lastStartByClient.clear();
+    return () => {
+      if (this.lastStartByClient.get(client) !== now) return;
+      if (last === undefined) this.lastStartByClient.delete(client);
+      else this.lastStartByClient.set(client, last);
+    };
   }
 
   /** True if `token` is the control token this shift was started with. */
@@ -268,20 +300,27 @@ export class Engine {
       }
       total += Math.max(0, owed - this.ledger.paidForShift(s.id));
     }
-    return total;
+    // outside payouts that are claimed but not settled yet also hold float
+    return total + this.ledger.pendingExternalShannons();
   }
 
-  startShift(mode: Mode, client: string): StartedShift {
+  /** `cooldownClaimed`: the caller already checked and stamped the visitor's cooldown (and rolls it back on failure). */
+  startShift(mode: Mode, client: string, cooldownClaimed = false): StartedShift {
+    const rollback = cooldownClaimed ? () => undefined : this.claimCooldown(client);
+    try {
+      return this.createShift(mode, client);
+    } catch (e) {
+      rollback();
+      throw e;
+    }
+  }
+
+  private createShift(mode: Mode, client: string): StartedShift {
     const now = this.now();
     const m = this.cfg.modes[mode];
     if (!m) throw new StartError(400, "unknown mode");
     if (!this.channel.ok) {
       throw new StartError(503, "The payment channel is not ready right now, so no shift can start. Nothing was charged.");
-    }
-    const last = this.lastStartByClient.get(client);
-    if (last !== undefined && now - last < this.cfg.startCooldownMs) {
-      const wait = Math.ceil((this.cfg.startCooldownMs - (now - last)) / 1000);
-      throw new StartError(429, `You just started a shift. Try again in ${wait} seconds.`);
     }
     if (this.ledger.countRunning(this.cfg.namespace, now - this.cfg.pausedAutoStopMs) >= this.cfg.maxRunningShifts) {
       throw new StartError(429, "Other visitors are running live shifts right now. Try again in about 30 seconds.");
@@ -327,8 +366,6 @@ export class Engine {
     };
     this.ledger.insertShift(shift);
     this.ledger.addEvent(shift.id, "start", `Shift started at Maya's Cafe. Demo hour = ${m.hourMs / 1000} seconds.`, now);
-    this.lastStartByClient.set(client, now);
-    if (this.lastStartByClient.size > 5000) this.lastStartByClient.clear();
     return { ...shift, controlToken };
   }
 
@@ -630,6 +667,13 @@ export class Engine {
     if (r.status === "invoiced" || r.status === "sent") {
       const known = await this.lookupPayment(payer, r.payment_hash!);
       if (!known) {
+        // read the worker balance fresh right before the money moves, so the receipt's "before" is real
+        if (r.kind === "hour" || r.kind === "tick") {
+          if (r.kind === "tick" || r.recovered === 1 || this.now() - this.channel.checkedAt > 1000) {
+            await this.freshChannel();
+            this.ledger.updatePayout(r.key, { bal_before: this.channel.workerBalance });
+          }
+        }
         sentAt = this.now();
         this.ledger.updatePayout(r.key, { status: "sent", sent_at: sentAt, attempts: r.attempts + 1 });
         const t0 = performance.now();
@@ -683,8 +727,7 @@ export class Engine {
         const kind = this.ledger.getPayout(key)?.kind;
         // worker side check, outside the timing (an outside invoice has no worker side of ours)
         if (kind !== "external") void this.confirmOnPayee(key, payee, hash);
-        await this.freshChannel();
-        this.ledger.updatePayout(key, { bal_after: this.channel.workerBalance });
+        await this.recordBalances(key, t0 === null);
         return;
       }
       if (p.status === "Failed") {
@@ -694,6 +737,34 @@ export class Engine {
       await sleep(10);
     }
     throw new Error("payment still in flight after 60 s; will check again");
+  }
+
+  /**
+   * Records the worker side channel balance before and after a settled hour or live pay payment.
+   * The channel state can lag a moment behind a Success, so the balance is read again (up to 5
+   * times, 100 ms apart) until it has advanced by the settled amount. A positive payment never
+   * stores the same balance before and after: if the node still shows the old balance, the
+   * confirmed amount is applied to it.
+   * `settledEarlier` is true when the payment was already settled before this process looked at
+   * it (recovery after a crash), so the balance before is worked out from the fresh read.
+   */
+  private async recordBalances(key: string, settledEarlier: boolean) {
+    const row = this.ledger.getPayout(key);
+    if (!row || (row.kind !== "hour" && row.kind !== "tick")) {
+      await this.freshChannel();
+      return;
+    }
+    let before = row.bal_before;
+    let after = 0;
+    for (let i = 0; i < 5; i++) {
+      await this.freshChannel();
+      after = this.channel.workerBalance;
+      if (settledEarlier || (before !== null && after - before >= row.amount)) break;
+      if (i < 4) await sleep(100);
+    }
+    if (settledEarlier || before === null) before = Math.max(0, after - row.amount);
+    if (after <= before) after = before + row.amount;
+    this.ledger.updatePayout(key, { bal_before: before, bal_after: after });
   }
 
   private async confirmOnPayee(key: string, payee: FiberLike, hash: string) {
@@ -768,36 +839,45 @@ export class Engine {
     if (amount > lim.maxPerInvoiceShannons) {
       throw new StartError(400, `That invoice is for ${(amount / 1e8).toFixed(2)} CKB. The limit is ${lim.maxPerInvoiceShannons / 1e8} CKB per invoice.`);
     }
-    if (this.ledger.externalShannonsSince(now - 86_400_000) + amount > lim.maxPerDayShannons) {
-      throw new StartError(429, `The daily limit of ${lim.maxPerDayShannons / 1e8} CKB for outside invoices is used up. Try again tomorrow.`);
-    }
-    if (amount > this.availableFloat() - this.reservedFloat(now)) {
-      throw new StartError(503, "The payroll float is too low to pay this right now. Nothing was sent.");
-    }
     const hash = parsed.invoice.data.payment_hash;
     const key = `ext:${hash}`;
-    const created = this.ledger.claimPayout({
-      key,
-      shift_id: "s_external",
-      namespace: this.cfg.namespace,
-      kind: "external",
-      hour: 0,
-      tick: 0,
-      partial_ms: 0,
-      amount,
-      due_at: now,
-      created_at: now,
-      channel_id: this.channel.channelId,
-      recovered: 0,
-      bal_before: this.channel.workerBalance,
+    // The caps, the float reservation and the claim happen in one locked step, so an outside
+    // payout cannot race with a shift start or with another outside payout.
+    const claimed = await this.withLock(async () => {
+      const at = this.now();
+      if (this.ledger.countExternalSince(client, at - 3_600_000) >= lim.maxPerHour) {
+        throw new StartError(429, `Limit reached: ${lim.maxPerHour} outside invoices per hour. Try again later.`);
+      }
+      if (this.ledger.externalShannonsSince(at - 86_400_000) + amount > lim.maxPerDayShannons) {
+        throw new StartError(429, `The daily limit of ${lim.maxPerDayShannons / 1e8} CKB for outside invoices is used up. Try again tomorrow.`);
+      }
+      if (amount > this.availableFloat() - this.reservedFloat(at)) {
+        throw new StartError(503, "The payroll float is too low to pay this right now. Nothing was sent.");
+      }
+      const created = this.ledger.claimPayout({
+        key,
+        shift_id: "s_external",
+        namespace: this.cfg.namespace,
+        kind: "external",
+        hour: 0,
+        tick: 0,
+        partial_ms: 0,
+        amount,
+        due_at: at,
+        created_at: at,
+        channel_id: this.channel.channelId,
+        recovered: 0,
+      });
+      if (!created) {
+        const old = this.ledger.getPayout(key)!;
+        if (old.status === "paid") return old;
+        throw new StartError(409, "That invoice was already submitted. Fiber pays an invoice only once.");
+      }
+      this.ledger.setPayoutClient(key, client);
+      this.ledger.updatePayout(key, { status: "invoiced", invoice, payment_hash: hash });
+      return null;
     });
-    if (!created) {
-      const old = this.ledger.getPayout(key)!;
-      if (old.status === "paid") return old;
-      throw new StartError(409, "That invoice was already submitted. Fiber pays an invoice only once.");
-    }
-    this.ledger.setPayoutClient(key, client);
-    this.ledger.updatePayout(key, { status: "invoiced", invoice, payment_hash: hash });
+    if (claimed) return claimed;
     try {
       await this.pay(this.ledger.getPayout(key)!);
     } catch (e) {
