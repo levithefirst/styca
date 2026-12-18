@@ -1,0 +1,13 @@
+{
+  "name": "Styca",
+  "short_name": "Styca",
+  "description": "Get paid for every hour you work, the moment the hour ends. No fees.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF8F1",
+  "theme_color": "#0B6B45",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
