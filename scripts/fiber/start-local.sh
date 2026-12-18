@@ -11,7 +11,10 @@ for spec in "nodeA 8228 8227" "nodeB 8238 8237"; do
     echo "$name already running"; continue
   fi
   prune_node "$FIBER_DIR/$name"
-  (cd "$FIBER_DIR" && nohup "$FIBER_DIR/bin/fnn" -c "$name/config.yml" -d "$name" >> "$name/fnn.log" 2>&1 & echo $! > "$FIBER_DIR/$name.pid")
+  cd "$FIBER_DIR"
+  nohup "$FIBER_DIR/bin/fnn" -c "$name/config.yml" -d "$name" >> "$name/fnn.log" 2>&1 < /dev/null &
+  echo $! > "$FIBER_DIR/$name.pid"
+  cd - > /dev/null
   wait_rpc "$rpc"
   echo "$name up on 127.0.0.1:$rpc"
 done
