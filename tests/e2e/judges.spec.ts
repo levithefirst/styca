@@ -75,7 +75,7 @@ test("the outside invoice panel is collapsed under the demo and gives honest err
   await expect(page.getByRole("button", { name: "Watch a live paycheck" })).toBeInViewport();
   await expect(panel.locator("summary")).toHaveText("For developers running a Fiber testnet node: pay an outside invoice");
   await panel.locator("summary").click();
-  await expect(panel.getByText(/one private testnet channel to the worker node/)).toBeVisible();
+  await expect(panel.getByText(/Routing note:.*one private testnet channel/)).toBeVisible();
   await page.getByLabel("Fiber testnet invoice").fill("fibt" + "q".repeat(60));
   await page.getByRole("button", { name: "Pay this invoice" }).click();
   await expect(page.getByRole("alert").filter({ hasText: /Fiber node could not read that invoice/ })).toBeVisible({ timeout: 10_000 });

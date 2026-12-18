@@ -43,7 +43,8 @@ After each shift the server refills automatically, and it retries any refill tha
 | --- | --- |
 | Whole container memory, idle after boot | 98 to 119 MiB |
 | Whole container memory, two shifts running at once | 105 to 132 MiB |
-| Node server RSS (`/healthz` reports it) | about 80 MB |
+| Four shifts running at once (the server limit), local run, server plus both fnn nodes, summed process RSS | peak about 330 MiB (server 137, nodes 97 and 98) |
+| Node server RSS (`/healthz` reports it) | about 80 MB idle, 126 to 137 MB with four shifts |
 | fnn binary in the image | 75 MB (`/opt/fnn`, not on the volume) |
 | Volume after boot and one shift | 151 MB (node A 75 MB, node B 75 MB, ledger under 1 MB) |
 

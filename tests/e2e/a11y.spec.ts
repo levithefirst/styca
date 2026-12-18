@@ -14,7 +14,7 @@ type AxeResult = { violations: { id: string; impact: string | null; help: string
 
 for (const theme of ["light", "dark"] as const) {
   for (const path of PAGES) {
-    test(`axe: no serious or critical violations on ${path} (${theme})`, async ({ page }) => {
+    test(`axe: no violations on ${path} (${theme})`, async ({ page }) => {
       await page.addInitScript((t) => {
         try {
           localStorage.setItem("styca-theme", t);
@@ -28,7 +28,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.waitForTimeout(600);
       await page.addScriptTag({ content: axeSource });
       const result = (await page.evaluate(() => (window as unknown as { axe: { run: () => Promise<unknown> } }).axe.run())) as AxeResult;
-      const bad = result.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      const bad = result.violations;
       expect(
         bad.map((v) => `${v.id} (${v.impact}): ${v.help} :: ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 120)).join(" | ")}`),
       ).toEqual([]);

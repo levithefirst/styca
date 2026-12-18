@@ -4,7 +4,7 @@ import { SavingsCalculator } from "../components/SavingsCalculator";
 
 function Architecture() {
   return (
-    <figure className="panel overflow-x-auto p-4" tabIndex={0} role="region" aria-label="Architecture diagram, scrolls sideways on small screens">
+    <div className="panel overflow-x-auto p-4" tabIndex={0} role="region" aria-label="Architecture diagram, scrolls sideways on small screens">
       <svg viewBox="0 0 760 360" role="img" aria-labelledby="arch-t arch-d" className="h-auto w-full min-w-[620px]" fontFamily="ui-sans-serif, system-ui, sans-serif">
         <title id="arch-t">Styca architecture</title>
         <desc id="arch-d">
@@ -58,7 +58,7 @@ function Architecture() {
         </g>
       </svg>
       <figcaption className="mt-2 text-sm text-muted">Only the server's HTTP port is public. Node RPC listens on 127.0.0.1.</figcaption>
-    </figure>
+    </div>
   );
 }
 

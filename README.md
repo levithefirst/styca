@@ -2,6 +2,7 @@
 Get paid for every hour you work, the moment the hour ends. No fees.
 Try it in 60 seconds, no sign-up: https://styca-production.up.railway.app/judges
 Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 65 ms from send to settle, about 100 ms from hour end to paid, $0.00 in fees; the live medians are on /proof).
+Proof Line: every payment made by this app is a real Fiber testnet payment, listed at https://styca-production.up.railway.app/proof. Final test run for this version: 28 of 28 unit tests, 5 of 5 tests against two real fnn nodes, 58 of 58 Playwright tests (29 at 390 px and 29 at 1366 px, including 24 Axe checks of every page in light and dark with zero violations), and the copy check passed on 64 files.
 Why: early-pay apps charge $1.50 to $9.74 per transfer (South Carolina report, 2026).
 How: each finished hour is paid over Fiber Network on CKB testnet, settling in about 0.1 seconds (measured) for almost nothing.
 If the employer's system goes down, every finished hour is already paid.
@@ -109,7 +110,7 @@ Latest run: 20 unit tests, 5 real Fiber tests and 56 Playwright checks (28 at 39
 
 ## Deploy
 
-One Railway service runs the supervisor, both fnn nodes and the server, with a 0.5 GB volume at `/data`. See [docs/deploy.md](docs/deploy.md). Measured on the production image with a 512 MB cap: 98 to 132 MiB for the whole container with up to four shifts running, 151 MB on the volume after boot and a shift.
+One Railway service runs the supervisor, both fnn nodes and the server, with a 0.5 GB volume at `/data`. See [docs/deploy.md](docs/deploy.md). Measured on the production image with a 512 MB cap: 98 to 132 MiB container memory with two shifts running, and 151 MB on the volume after boot and a shift. With the server limit of four shifts running at once, a local run (server plus both fnn nodes, summed process memory) peaked at about 330 MiB, still under the 512 MB cap.
 
 ## What is real and what is simplified
 
