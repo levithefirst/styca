@@ -93,6 +93,8 @@ export class Engine {
   private refreshing: Promise<void> | null = null;
   private recovered = false;
   private recovering = false;
+  private refilling = false;
+  private paying = new Set<string>();
 
   constructor(cfg: Config, ledger: Ledger, employer: FiberLike, worker: FiberLike, now: () => number = Date.now) {
     this.cfg = cfg;
@@ -195,6 +197,12 @@ export class Engine {
       }
     })();
     return this.refreshing;
+  }
+
+  /** A channel read that starts after this call, not one already in flight. */
+  async freshChannel() {
+    if (this.refreshing) await this.refreshing;
+    await this.refreshNodes();
   }
 
   private async ensurePeer() {
@@ -348,6 +356,10 @@ export class Engine {
           .finally(() => (this.recovering = false));
       }
       return;
+    }
+    if (this.cfg.refillAfterShift && this.loopCount % 1200 === 0 && !this.refilling) {
+      this.refilling = true;
+      void this.refillAll().finally(() => (this.refilling = false));
     }
     for (const s of this.ledger.openShifts()) {
       try {
@@ -510,6 +522,17 @@ export class Engine {
    * never sends an invoice the employer node already paid.
    */
   async pay(row: PayoutRow): Promise<void> {
+    if (this.paying.has(row.key)) return;
+    this.paying.add(row.key);
+    try {
+      await this.payInner(this.ledger.getPayout(row.key) ?? row);
+    } finally {
+      this.paying.delete(row.key);
+    }
+  }
+
+  private async payInner(row: PayoutRow): Promise<void> {
+    if (TERMINAL.has(row.status)) return;
     const payer = row.kind === "refill" ? this.worker : this.employer;
     const payee = row.kind === "refill" ? this.employer : this.worker;
     let r = row;
@@ -682,7 +705,7 @@ export class Engine {
     });
     const row = this.ledger.getPayout(key);
     if (!row || (!created && TERMINAL.has(row.status))) return;
-    await this.refreshNodes();
+    await this.freshChannel();
     if (row.status === "new" && amount > this.channel.workerBalance) {
       this.ledger.updatePayout(key, { status: "failed", error: "worker node balance too low for refill" });
       return;
