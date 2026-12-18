@@ -155,12 +155,14 @@ export function Landing() {
               touched again when the channel is closed.
             </p>
           </div>
-          <dl className="num grid content-start gap-4 rounded-lg bg-wash p-5">
-            <div><dt className="text-sm text-muted">On chain</dt><dd className="font-semibold">Once, to open the channel</dd></div>
-            <div><dt className="text-sm text-muted">Per hour</dt><dd className="font-semibold">One Fiber payment, off chain</dd></div>
-            <div><dt className="text-sm text-muted">Fee per hour</dt><dd className="font-semibold">$0.00 between two directly connected nodes</dd></div>
-            <div><Link to="/docs">The technical breakdown</Link></div>
-          </dl>
+          <div className="num grid content-start gap-4 rounded-lg bg-wash p-5">
+            <dl className="grid gap-4">
+              <div><dt className="text-sm text-muted">On chain</dt><dd className="font-semibold">Once, to open the channel</dd></div>
+              <div><dt className="text-sm text-muted">Per hour</dt><dd className="font-semibold">One Fiber payment, off chain</dd></div>
+              <div><dt className="text-sm text-muted">Fee per hour</dt><dd className="font-semibold">$0.00 between two directly connected nodes</dd></div>
+            </dl>
+            <p><Link to="/docs">The technical breakdown</Link></p>
+          </div>
         </div>
       </section>
 

@@ -3,7 +3,7 @@ import { Link } from "../router";
 
 function Architecture() {
   return (
-    <figure className="panel overflow-x-auto p-4">
+    <figure className="panel overflow-x-auto p-4" tabIndex={0} role="region" aria-label="Architecture diagram, scrolls sideways on small screens">
       <svg viewBox="0 0 760 360" role="img" aria-labelledby="arch-t arch-d" className="h-auto w-full min-w-[620px]" fontFamily="ui-sans-serif, system-ui, sans-serif">
         <title id="arch-t">Styca architecture</title>
         <desc id="arch-d">

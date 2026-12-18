@@ -117,8 +117,9 @@ a {
   color: inherit;
   text-underline-offset: 3px;
 }
-/* inline links stay visibly underlined; zero specificity so utilities can opt out */
-:where(a:not(.btn)) {
+/* Links stay underlined (not only colored) so they are distinguishable inside text blocks.
+   Utilities such as no-underline still win because they live in a later layer. */
+a:not(.btn) {
   text-decoration: underline;
   text-decoration-thickness: 1px;
 }
