@@ -15,10 +15,18 @@ test("a cold visitor watches a real paycheck land, then uses switch off, restart
   await expect(r1.locator("p.text-paid", { hasText: "Paid" })).toBeVisible();
   await expect(r1.getByRole("definition").filter({ hasText: /^Paid$/ })).toBeVisible({ timeout: 5_000 }); // worker node says Paid
   await expect(r1.getByText("$18.00").first()).toBeVisible();
-  await expect(r1.getByText("$0.00")).toBeVisible();
+  await expect(r1.getByText("$0.00").first()).toBeVisible();
+  await expect(r1.getByLabel("Fee comparison")).toContainText("Early-pay app: $1.50 to $9.74 fee | Styca: $0.00 fee (worker keeps the full $18.00)");
+  await expect(r1.locator("p", { hasText: "channel balance" })).toContainText(/CKB before,.*CKB after/);
   await expect(r1.locator("span.hash").first()).toHaveText(/^0x[0-9a-f]{10}\.\.\.[0-9a-f]{10}$/);
   const share = r1.getByRole("link", { name: /Share this receipt on X/ });
   await expect(share).toHaveAttribute("href", /^https:\/\/x\.com\/intent\/post\?text=.*proof/);
+
+  // a stranger without the shift's control token cannot touch it
+  const shiftId = await page.evaluate(() => sessionStorage.getItem("styca-judges-shift"));
+  const stranger = await page.request.post(`/api/shifts/${shiftId}/stop`);
+  expect(stranger.status()).toBe(403);
+  expect(JSON.stringify(await (await page.request.get(`/api/shifts/${shiftId}`)).json())).not.toMatch(/controlToken|token_hash/);
 
   // switch off the employer server: finished hours stay paid
   await page.getByRole("button", { name: "Switch off employer server" }).click();
@@ -56,4 +64,28 @@ test("Maya's worker view pays an hour", async ({ page }) => {
   await expect(page.getByText(/^Hour 1 of \d/)).toBeVisible();
   await page.getByRole("button", { name: "End my shift" }).click({ timeout: 10_000 });
   await expect(page.getByRole("button", { name: "Start a new shift" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("the outside invoice panel is collapsed under the demo and gives honest errors", async ({ page }) => {
+  await page.goto("/judges");
+  const panel = page.locator("#pay-invoice");
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute("open", "");
+  // the one tap demo stays above the fold
+  await expect(page.getByRole("button", { name: "Watch a live paycheck" })).toBeInViewport();
+  await panel.locator("summary").click();
+  await page.getByLabel("Fiber testnet invoice").fill("fibt" + "q".repeat(60));
+  await page.getByRole("button", { name: "Pay this invoice" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: /Fiber node could not read that invoice/ })).toBeVisible({ timeout: 10_000 });
+});
+
+test("proof shows the channel, a linked funding transaction and payroll ready CSV columns", async ({ page, request }) => {
+  await page.goto("/proof");
+  await expect(page.getByText("Channel ID")).toBeVisible();
+  const link = page.getByRole("link", { name: /^0x[0-9a-f]{64}/ });
+  await expect(link).toHaveAttribute("href", /^https:\/\/testnet\.explorer\.nervos\.org\/transaction\/0x[0-9a-f]{64}$/);
+  const csv = await (await request.get("/api/proof.csv")).text();
+  expect(csv.split("\n")[0]).toBe(
+    "timestamp_utc,shift_id,worker_name,hour_number,kind,gross_demo_usd,fee_usd,net_demo_usd,amount_ckb,settle_ms,payment_hash,channel_id",
+  );
 });

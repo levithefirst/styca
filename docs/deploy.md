@@ -32,7 +32,7 @@ All need `Authorization: Bearer $OPERATOR_TOKEN`. Get the token with `HOME=/work
 | Route | What it does |
 | --- | --- |
 | `POST /api/operator/refill` | worker node sends past demo pay back to the employer node (testnet only) |
-| `POST /api/operator/open-channel` `{"fundingCkb": 2000}` | opens another channel from A to B |
+| `POST /api/operator/open-channel` `{"fundingCkb": 2000}` | opens another channel from A to B. Optional `pubkey` and `address` open it to another testnet node instead, so outside invoices can find a route |
 | `POST /api/operator/pin-channel` `{"channelId": "0x..."}` | makes the server use a specific ready channel |
 
 After each shift the server refills automatically, and it retries any refill that did not go through once a minute, so the payroll float stays topped up.
@@ -53,7 +53,7 @@ Logs and old fnn backups are pruned on every node start and every 30 minutes (no
 
 ## Rate limits
 
-One shift start per visitor every 15 seconds, at most 2 shifts running at once, at most 400 shifts a day, and no shift starts unless the payroll float can pay all of it. These are env settings (`STYCA_START_COOLDOWN_MS`, `STYCA_MAX_RUNNING_SHIFTS`, `STYCA_MAX_SHIFTS_PER_DAY`).
+One shift start per visitor every 15 seconds, at most 4 shifts running at once (a shift paused for more than 60 seconds is stopped and stops counting), at most 400 shifts a day, and no shift starts unless the payroll float, after reserving what running shifts still owe, can pay all of it. Outside invoices: 5 CKB each, 3 an hour per visitor, 50 CKB a day in total. These are env settings (`STYCA_START_COOLDOWN_MS`, `STYCA_MAX_RUNNING_SHIFTS`, `STYCA_MAX_SHIFTS_PER_DAY`, `STYCA_PAUSED_AUTO_STOP_MS`, `STYCA_EXTERNAL_MAX_PER_HOUR`, `STYCA_EXTERNAL_MAX_CKB`, `STYCA_EXTERNAL_MAX_CKB_PER_DAY`).
 
 ## Redeploy
 

@@ -68,4 +68,37 @@ describe("Fiber testnet nodes", () => {
     paidTotal += paid;
     ledger.close();
   });
+
+  it("pays an outside invoice for real, logs it once as external, and returns honest errors", async () => {
+    process.env.STYCA_NAMESPACE = "test";
+    const cfg = loadConfig();
+    const file = path.join(dir, "external.db");
+    const ledger = new Ledger(file);
+    const engine = new Engine({ ...cfg, dbPath: file, refillAfterShift: false }, ledger, A, B);
+    await engine.init();
+    await sleep(500);
+    const before = await workerBalance();
+    const inv = await B.newInvoice(100_000_000, "Styca test, outside invoice");
+    const row = await engine.payExternal(inv.invoice_address, "fiber-ext");
+    expect(row.kind).toBe("external");
+    expect(row.status).toBe("paid");
+    expect(row.fee).toBe(0);
+    expect(row.settle_ms).toBeGreaterThan(0);
+    expect(await invoiceStatus(row.payment_hash!)).toBe("Paid");
+    // the same invoice a second time is not paid again
+    await expect(engine.payExternal(inv.invoice_address, "fiber-ext")).resolves.toMatchObject({ status: "paid" });
+    await sleep(500);
+    expect((await workerBalance()) - before).toBe(100_000_000);
+    paidTotal += 100_000_000;
+    expect(ledger.proof("test", 10, 0, "external")).toHaveLength(1);
+    // garbage and over-cap invoices are refused before any money moves
+    await expect(engine.payExternal("fibt" + "q".repeat(60), "fiber-ext2")).rejects.toMatchObject({ status: 400 });
+    const big = await B.newInvoice(600_000_000, "Styca test, too big");
+    await expect(engine.payExternal(big.invoice_address, "fiber-ext2")).rejects.toMatchObject({ status: 400 });
+    // an invoice the employer node cannot pay (its own) fails honestly, with no fake success
+    const own = await A.newInvoice(100_000_000, "Styca test, own invoice");
+    await expect(engine.payExternal(own.invoice_address, "fiber-ext3")).rejects.toMatchObject({ status: expect.any(Number) });
+    expect(ledger.proof("test", 10, 0, "external")).toHaveLength(1);
+    ledger.close();
+  });
 });

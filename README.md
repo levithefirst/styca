@@ -1,12 +1,12 @@
 # Styca
 Get paid for every hour you work, the moment the hour ends. No fees.
-Try it in 60 seconds, no sign-up: LIVE_URL/judges (link goes in after the deploy)
-Live count: 8 hourly paychecks paid, $0.00 in fees (from the real payment log of the production image, local run, 18 Dec 2026).
+Try it in 60 seconds, no sign-up: https://styca-production.up.railway.app/judges
+Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 64 ms to settle, about 104 ms from the end of the hour to paid, $0.00 in fees).
 Why: early-pay apps charge $1.50 to $9.74 per transfer (South Carolina report, 2026).
 How: each finished hour is paid over Fiber Network on CKB testnet, settling in about 0.1 seconds (measured) for almost nothing.
 If the employer's system goes down, every finished hour is already paid.
-Check it yourself: LIVE_URL/proof lists every payment and its receipt number.
-What is real and what is simplified: see the table below (test network, demo hour is 10 or 30 seconds).
+Check it yourself: https://styca-production.up.railway.app/proof lists every payment and its receipt number.
+What is real and what is simplified: see the table below (test network, demo hour is 8 or 30 seconds).
 Built for: shops and staffing agencies with hourly staff.
 
 ![Styca judges demo: employer pane on the left, worker pane with paid hour receipts on the right](docs/screenshots/desktop-judges.png)
@@ -47,10 +47,10 @@ All taken from a real shift on the production Docker image. Every amount and has
 
 | Page | What a judge does |
 | --- | --- |
-| `/judges` | Tap "Watch a live paycheck". A 3 hour shift starts where one demo hour is 10 seconds. You run the employer pane (Pause, Resume, Stop, Switch off employer server, Restart). The worker pane shows pay rising each second and a receipt for each finished hour: amount, fee $0.00, time from end of hour to paid, payment hash, Share on X. Also shows the channel id, the funding tx (linked to the CKB testnet explorer) and both node balances. |
+| `/judges` | Tap "Watch a live paycheck". A 3 hour shift starts where one demo hour is 8 seconds (the first live step lands after about 1 second and the hour 1 receipt after about 8.3 seconds). You run the employer pane (Pause, Resume, Stop, Switch off employer server, Restart). The worker pane shows pay rising each second and a receipt for each finished hour: amount, fee $0.00, time from end of hour to paid, payment hash, Share on X. Each receipt also shows the worker's channel balance before and after the hour and an early-pay fee comparison. Also shows the channel id, the funding tx (linked to the CKB testnet explorer) and both node balances. A collapsible "Pay your own Fiber testnet invoice" panel lets you paste an invoice from your own node (up to 5 CKB) and have our employer node pay it for real, which answers "both nodes are yours". |
 | `/try` | "You are Maya." The worker's view of a shift with 30 second hours. |
-| `/proof` | Every payment the app ever made, newest first, with totals and CSV and JSON export. |
-| `/docs` | How it works, how Fiber is used, architecture, real vs simplified, what we do not claim, roadmap. |
+| `/proof` | Every payment the app ever made, newest first, with the channel id and a linked funding transaction at the top, totals, and CSV and JSON export. The CSV has shop accounting columns: `timestamp_utc, shift_id, worker_name, hour_number, kind, gross_demo_usd, fee_usd, net_demo_usd, amount_ckb, settle_ms, payment_hash, channel_id`. |
+| `/docs` | How it works, how Fiber is used, architecture, real vs simplified, what we do not claim, sourced market notes and pricing, pilot roadmap. |
 | `/healthz` | Both nodes up, channel state, balances, server memory. |
 
 No login, no wallet, works on a phone.
@@ -72,7 +72,9 @@ For each hour (and each live pay step) the worker node makes an invoice (`new_in
 
 **Paid once, never twice.** Each payout has a key: shift id + hour (+ step for live pay). The ledger row for a key is written before any money moves, and a key can only be written once. The worker invoice is saved on that row before it is paid. After a crash, the server asks the employer node about that payment hash: if it was paid, it records it; if not, it pays the same invoice. Fiber never settles one invoice twice. The test suite kills the real server process five times mid-shift and checks each hour was paid exactly once and the worker node's balance went up by exactly the ledger total.
 
-**Payroll float.** The employer's side of the channel is its payroll float. A shift only starts if the float can pay all of it. Before each payment the server checks the float again; if it is too low, the shift stops safely with a clear message, and everything paid before stays paid. After each shift the worker node sends the demo pay back (testnet only) so the demo can keep running.
+**Payroll float.** The employer's side of the channel is its payroll float. A shift only starts if the float can pay all of it. Before each payment the server checks the float again; if it is too low, the shift stops safely with a clear message, and everything paid before stays paid. A new shift also reserves the worst-case cost of every running or paused shift against the float, so concurrent starts can never overcommit the channel. After each shift the worker node sends the demo pay back (testnet only) so the demo can keep running.
+
+**Who can control a shift.** Starting a shift returns a random control token once. Only its SHA-256 hash is stored. Pause, Resume, Stop and the employer server switch need that token (header `X-Shift-Token`), so another visitor cannot stop your demo. The token never appears on `/api/proof`, `/api/paychecks` or `GET /api/shifts/:id`. A shift paused for more than 60 seconds is stopped and paid for the time worked, which frees its slot.
 
 **Clean numbers.** Every shift is tagged with a namespace. Tests run as `test`, with their own ledger file, so the public proof numbers only count `live` shifts.
 
@@ -97,13 +99,13 @@ npm start             # open http://localhost:8080/judges
 ### Tests
 
 ```bash
-npm test               # unit tests: exactly-once keys, crash recovery, pause, stop, float, rate limits
-npm run test:fiber     # real testnet payments between the local nodes, plus 5 hard kills of the server mid-shift
+npm test               # unit tests: exactly-once keys, crash recovery, control tokens, auto-stop, float reservation, outside invoices, rate limits
+npm run test:fiber     # real testnet payments between the local nodes (including an outside invoice), plus 5 hard kills of the server mid-shift
 npm run test:e2e       # Playwright at 390 px and desktop, including a real demo shift (needs npm run build)
 npm run check:copy     # no em or en dashes anywhere, no banned words in user-facing copy
 ```
 
-Latest run: 12 unit tests, 4 real Fiber tests and 28 Playwright checks, all passing.
+Latest run: 20 unit tests, 5 real Fiber tests and 56 Playwright checks (28 at 390 px and 28 on desktop, including axe accessibility audits in light and dark), all passing. The balance line on a receipt reads the shared demo channel, so if several visitors are paid at the same moment it can include their payments too.
 
 ## Deploy
 
@@ -113,13 +115,13 @@ One Railway service runs the supervisor, both fnn nodes and the server, with a 0
 
 | Real | Simplified or out of scope |
 | --- | --- |
-| Two fnn v0.10.1 nodes on CKB testnet, run by us (no shared public service) | A demo hour is 10 seconds (/judges) or 30 seconds (/try), not 60 minutes |
+| Two fnn v0.10.1 nodes on CKB testnet, run by us (no shared public service) | A demo hour is 8 seconds (/judges) or 30 seconds (/try), not 60 minutes |
 | Channel opening and its funding transaction on CKB testnet | Dollar amounts use a fixed demo rate (1 CKB = $0.10, demo only); settlement is in testnet CKB |
 | Every hourly paycheck and every live pay step is a real Fiber payment | Employer and worker are seeded (Maya's Cafe and Maya); no employer onboarding |
 | Payment hashes, fees and settle times, as the nodes report them | Time tracking: the hour is counted by our server clock |
 | Worker balance changes, read from the channel state | Both nodes run on one server; a real worker would run or choose their own node or wallet |
 | Switch off and restart recovery with exactly-once payout | No cashing out to a bank, no taxes, no payroll compliance |
-| Demo refills from worker back to employer | "Switch off employer server" halts the payout service for your shift; the Fiber nodes keep running for other visitors |
+| Demo refills from worker back to employer; outside invoices paid by the employer node (small caps) | "Switch off employer server" halts the payout service for your shift; the Fiber nodes keep running for other visitors |
 
 No payment in this app is mocked or simulated. If a payment cannot be made, the app shows the error.
 
@@ -138,19 +140,23 @@ The first real invoice payment and keysend made while building this, with the ch
 - **Plain `node:http`** server and a tiny router in the UI. No framework, no runtime dependencies on the server.
 - **Nodes run without public bootnodes.** They only need each other, which keeps memory and disk low.
 - **Demo refills:** after each shift the worker node sends the demo pay back so the channel can run for weeks without new faucet funds. These are real payments, shown on /proof, and not counted as paychecks.
-- **Rate limits:** one start per visitor every 15 s, at most 2 running shifts, 400 a day, and no start unless the float covers the whole shift.
+- **Rate limits:** one start per visitor every 15 s, at most 4 running shifts (the production container uses about 85 to 95 MB of its 512 MB), 400 a day, and no start unless the float, after reserving what running shifts still owe, covers the whole shift. Starts are serialized and read the channel with a short timeout, and the HTTP keep-alive is longer than the proxy's, so a burst gets a clean 201 or 429 rather than a 502.
+- **Demo hour = 8 seconds** on `/judges`, so the first live step lands after about 1 second and the hour 1 receipt after about 8.3 seconds.
+- **Outside invoices:** up to 5 CKB each, 3 an hour per visitor, 50 CKB a day in total. The payee needs a route from our employer node (for example a channel from the payee's node to ours). Today our employer node has one private channel, to our worker node, so an invoice from a node with no route gets an honest "no path" error. The operator can open a second channel to a public testnet node with `/api/operator/open-channel` to widen this.
+- **An ended shift never waits on an off server:** employer-off is refused (HTTP 409) on a shift that has ended, and if a shift ends while the server is off it is switched back on after 15 seconds so the remaining pay and the refill always happen.
 - **Fonts:** Fraunces for headings, the system sans for text, tabular numbers for money. Self-hosted, no font CDN.
 - **Base image** comes through Google's Docker Hub mirror (`mirror.gcr.io`) to avoid Hub pull limits.
 - **Contact** in the footer links to X (@levithefirst).
 
 ## Roadmap
 
-1. Real time tracking from a POS or shift app instead of the server clock.
-2. Workers bring their own Fiber wallet or node.
-3. Stablecoin pay (RUSD over Fiber) so amounts are in dollars.
-4. Employer onboarding with a funded channel per location and low float alerts.
-5. Agency mode: one staffing agency paying many workers across many client sites.
-6. Cash out partners, payroll and tax exports.
+There is no signed pilot customer yet. The pilot path has three steps:
+
+1. Stablecoin settlement (USDI or RUSD over Fiber), so workers take no CKB price risk.
+2. A worker-owned mobile wallet (JoyID) with a Fiber hosted liquidity provider, so Styca never holds worker keys.
+3. A clock-in webhook from Square, Toast or Homebase in place of the demo clock, plus a local fiat off-ramp partner.
+
+The sourced market notes and pricing plan are on `/docs#market`.
 
 ## License
 
