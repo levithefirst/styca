@@ -53,8 +53,8 @@ function LivePayoutCard() {
             <span className="font-bold text-paid">$0.00</span>
           </li>
           <li className="flex items-center justify-between gap-3 py-1.5">
-            <span className="text-muted">Early-pay apps, per cash-out</span>
-            <span className="font-semibold">$2.99 to $4.99</span>
+            <span className="text-muted">Early-pay apps, per transfer</span>
+            <span className="font-semibold">$1.50 to $9.74</span>
           </li>
           <li className="flex items-center justify-between gap-3 py-1.5">
             <span className="text-muted">Settled on Fiber testnet</span>
@@ -129,7 +129,7 @@ export function Landing() {
           </h1>
           <p className="mt-7 max-w-[34rem] text-lg leading-relaxed text-muted sm:text-xl">
             Completed-hour payroll on Fiber Network: every finished hour settles in about 65 ms. Workers pay <span className="num font-semibold text-ink">$0.00</span>,
-            not the <span className="num">$2.99 to $4.99</span> per cash-out early-pay apps charge.
+            not the <span className="num">$1.50 to $9.74</span> per transfer early-pay apps charge.
           </p>
           <div className="mt-9 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-6">
             <Link to="/judges" className="btn btn-primary min-h-14 px-8 text-lg">Watch a live paycheck</Link>
