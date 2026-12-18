@@ -57,6 +57,10 @@ export interface InvoiceInfo {
   status: "Open" | "Cancelled" | "Expired" | "Received" | "Paid";
 }
 
+export interface ParsedInvoice {
+  invoice: { currency: string; amount?: string; data: { payment_hash: string; timestamp: string } };
+}
+
 export class FiberClient {
   readonly url: string;
   readonly name: string;
@@ -121,6 +125,10 @@ export class FiberClient {
 
   getPayment(paymentHash: string) {
     return this.call<Payment>("get_payment", { payment_hash: paymentHash });
+  }
+
+  parseInvoice(invoice: string) {
+    return this.call<ParsedInvoice>("parse_invoice", { invoice }, 5_000);
   }
 
   getInvoice(paymentHash: string) {

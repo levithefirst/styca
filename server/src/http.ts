@@ -78,6 +78,9 @@ export function payoutView(p: PayoutRow, centsPerCkb: number) {
     workerInvoice: p.worker_status,
     channelId: p.channel_id,
     recovered: p.recovered === 1,
+    workerBalanceBeforeCkb: p.bal_before === null ? null : shannonsToCkb(p.bal_before),
+    workerBalanceAfterCkb: p.bal_after === null ? null : shannonsToCkb(p.bal_after),
+    workerName: p.worker_name ?? null,
     error: p.status === "failed" ? p.error : null,
   };
 }
@@ -156,38 +159,44 @@ function statusView(engine: Engine, cfg: Config) {
 }
 
 const CSV_COLS = [
-  "paid_at_utc",
+  "timestamp_utc",
   "shift_id",
+  "worker_name",
+  "hour_number",
   "kind",
-  "hour",
-  "tick",
+  "gross_demo_usd",
+  "fee_usd",
+  "net_demo_usd",
   "amount_ckb",
-  "demo_usd",
-  "fee_shannons",
   "settle_ms",
-  "hour_end_to_paid_ms",
   "payment_hash",
   "channel_id",
-  "worker_invoice",
 ] as const;
 
-function csvRow(p: ReturnType<typeof payoutView>): string {
+function csvCell(v: string | number | null): string {
+  const t = v === null ? "" : String(v);
+  return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+}
+
+function csvRow(p: ReturnType<typeof payoutView>, centsPerCkb: number): string {
+  const gross = p.amountCents / 100;
+  const fee = shannonsToCents(p.feeShannons ?? 0, centsPerCkb) / 100;
+  const worker = p.kind === "external" ? "outside invoice" : p.kind === "refill" ? "demo refill" : (p.workerName ?? "");
   const vals = [
     p.paidAt ? new Date(p.paidAt).toISOString() : "",
     p.shiftId,
+    worker,
+    p.kind === "hour" || p.kind === "tick" ? p.hour : "",
     p.kind,
-    p.hour,
-    p.tick,
+    gross.toFixed(2),
+    fee.toFixed(2),
+    (gross - fee).toFixed(2),
     p.amountCkb,
-    (p.amountCents / 100).toFixed(2),
-    p.feeShannons ?? "",
     p.settleMs ?? "",
-    p.kind === "hour" ? (p.hourEndToPaidMs ?? "") : "",
     p.paymentHash ?? "",
     p.channelId ?? "",
-    p.workerInvoice ?? "",
   ];
-  return vals.map((v) => String(v)).join(",");
+  return vals.map(csvCell).join(",");
 }
 
 export function createServer(engine: Engine, cfg: Config) {
@@ -260,8 +269,9 @@ export function createServer(engine: Engine, cfg: Config) {
       if (p === "/api/shifts" && req.method === "POST") {
         const body = await readJson(req);
         const mode = (body.mode === "try" ? "try" : "judges") as Mode;
-        const s = engine.startShift(mode, clientKey(req));
-        return send(res, 201, shiftView(engine, s));
+        const started = await engine.startShiftGuarded(mode, clientKey(req));
+        // the control token is returned this one time; only its hash is stored
+        return send(res, 201, { ...shiftView(engine, started), controlToken: started.controlToken });
       }
 
       const m = p.match(/^\/api\/shifts\/(s_[a-z0-9]{8})(?:\/(pause|resume|stop|employer-off|employer-on))?$/);
@@ -269,6 +279,12 @@ export function createServer(engine: Engine, cfg: Config) {
         const [, id, action] = m;
         if (!action && req.method === "GET") return send(res, 200, shiftView(engine, engine.mustShift(id)));
         if (action && req.method === "POST") {
+          const body = await readJson(req);
+          engine.mustShift(id);
+          const token = String(req.headers["x-shift-token"] ?? "") || (typeof body.controlToken === "string" ? body.controlToken : "");
+          if (!engine.checkToken(id, token)) {
+            return send(res, 403, { error: "This shift belongs to another visitor, or its control token is missing." });
+          }
           if (action === "pause") engine.pause(id);
           else if (action === "resume") engine.resume(id);
           else if (action === "stop") engine.stopShift(id);
@@ -278,12 +294,17 @@ export function createServer(engine: Engine, cfg: Config) {
         }
       }
 
+      if (p === "/api/external-payout" && req.method === "POST") {
+        const body = await readJson(req);
+        const row = await engine.payExternal(String(body.invoice ?? ""), clientKey(req));
+        return send(res, 200, payoutView(row, cfg.centsPerCkb));
+      }
+
       if (p === "/api/proof" && req.method === "GET") {
         const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 100) || 100, 1), 500);
         const offset = Math.max(Number(url.searchParams.get("offset") ?? 0) || 0, 0);
         const kind = url.searchParams.get("kind");
-        let rows = engine.ledger.proof(cfg.namespace, limit, offset).map((r) => payoutView(r, cfg.centsPerCkb));
-        if (kind) rows = rows.filter((r) => r.kind === kind);
+        const rows = engine.ledger.proof(cfg.namespace, limit, offset, kind || null).map((r) => payoutView(r, cfg.centsPerCkb));
         return send(res, 200, { totals: statusView(engine, cfg).proof, payments: rows });
       }
 
@@ -305,6 +326,8 @@ export function createServer(engine: Engine, cfg: Config) {
           recovered: r.recovered === 1,
           channelId: r.channel_id,
           workerInvoice: r.worker_status,
+          workerBalanceBeforeCkb: r.bal_before === null ? null : shannonsToCkb(r.bal_before),
+          workerBalanceAfterCkb: r.bal_after === null ? null : shannonsToCkb(r.bal_after),
         }));
         return send(res, 200, { paychecks: rows });
       }
@@ -313,7 +336,7 @@ export function createServer(engine: Engine, cfg: Config) {
         const rows = engine.ledger.proof(cfg.namespace, 100_000).map((r) => payoutView(r, cfg.centsPerCkb));
         const stamp = new Date().toISOString().slice(0, 10);
         if (p.endsWith(".csv")) {
-          const body = [CSV_COLS.join(","), ...rows.map(csvRow)].join("\n") + "\n";
+          const body = [CSV_COLS.join(","), ...rows.map((r) => csvRow(r, cfg.centsPerCkb))].join("\n") + "\n";
           return send(res, 200, body, {
             "content-type": "text/csv; charset=utf-8",
             "content-disposition": `attachment; filename="styca-receipts-${stamp}.csv"`,
@@ -346,7 +369,10 @@ export function createServer(engine: Engine, cfg: Config) {
           if (!engine.workerInfo) return send(res, 503, { error: "worker node not answering" });
           const { FiberClient } = await import("./fiber.ts");
           const a = new FiberClient(cfg.employerRpc, "employer");
-          const r = await a.openChannel(engine.workerInfo.pubkey, Math.round(ckb * 1e8));
+          // optional: open to another public testnet node (so outside invoices can find a route)
+          const target = typeof body.pubkey === "string" && body.pubkey ? body.pubkey : engine.workerInfo.pubkey;
+          if (typeof body.address === "string" && body.address) await a.connectPeer(body.address);
+          const r = await a.openChannel(target, Math.round(ckb * 1e8));
           return send(res, 200, { opening: r.temporary_channel_id, note: "Poll /healthz until the channel is ChannelReady." });
         }
         if (p === "/api/operator/pin-channel" && req.method === "POST") {
@@ -380,5 +406,9 @@ export function createServer(engine: Engine, cfg: Config) {
       return send(res, 500, { error: "Something went wrong on our side. No payment was faked." });
     }
   });
+  // Proxies keep idle connections longer than node's 5 s default; closing first causes sporadic 502s.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 30_000;
   return server;
 }

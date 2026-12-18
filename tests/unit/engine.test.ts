@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { AddressInfo } from "node:net";
 import { Engine } from "../../server/src/engine.ts";
+import { createServer } from "../../server/src/http.ts";
 import { Ledger } from "../../server/src/db.ts";
 import type { Config } from "../../server/src/config.ts";
 import { FakeNetwork, fakeNode } from "./fake-fiber.ts";
@@ -32,6 +34,9 @@ function testConfig(dbPath: string, over: Partial<Config> = {}): Config {
     floatReserveShannons: 0,
     refillAfterShift: false,
     paymentConcurrency: 2,
+    pausedAutoStopMs: 60_000,
+    endedOfflineGraceMs: 15_000,
+    external: { maxPerHour: 3, maxPerInvoiceShannons: 5e8, maxPerDayShannons: 50e8 },
     ...over,
   };
 }
@@ -278,5 +283,175 @@ describe("payout engine", () => {
     expect(ledger.proofTotals("test").paychecks).toBe(1);
     expect(ledger.proofTotals("live").paychecks).toBe(0);
     expect(ledger.proof("live", 100)).toHaveLength(0);
+  });
+});
+
+describe("round 1 safety fixes", () => {
+  it("rejects stranger mutations without the shift's control token (403) and never leaks the token", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net);
+    const cfg = testConfig(dbPath);
+    const server = createServer(engine, cfg);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const created = await fetch(`${base}/api/shifts`, { method: "POST", body: "{}" });
+      expect(created.status).toBe(201);
+      const shift = (await created.json()) as { id: string; controlToken: string };
+      expect(shift.controlToken).toMatch(/^[0-9a-f]{64}$/);
+      // only the hash is stored
+      const row = ledger.getShift(shift.id)!;
+      expect(row.token_hash).not.toBe(shift.controlToken);
+      expect(row.token_hash).toMatch(/^[0-9a-f]{64}$/);
+
+      for (const headers of [{}, { "x-shift-token": "0".repeat(64) }, { "x-shift-token": "wrong" }]) {
+        const r = await fetch(`${base}/api/shifts/${shift.id}/stop`, { method: "POST", headers });
+        expect(r.status).toBe(403);
+      }
+      expect(ledger.getShift(shift.id)!.status).toBe("running");
+
+      // nothing public shows the token or its hash
+      for (const url of [`/api/shifts/${shift.id}`, "/api/proof", "/api/paychecks", "/api/status"]) {
+        const text = await (await fetch(base + url)).text();
+        expect(text).not.toContain(shift.controlToken);
+        expect(text).not.toContain(row.token_hash!);
+        expect(text).not.toContain("controlToken");
+      }
+
+      const bodyToken = await fetch(`${base}/api/shifts/${shift.id}/pause`, {
+        method: "POST",
+        body: JSON.stringify({ controlToken: shift.controlToken }),
+      });
+      expect(bodyToken.status).toBe(200);
+      const headerToken = await fetch(`${base}/api/shifts/${shift.id}/stop`, {
+        method: "POST",
+        headers: { "x-shift-token": shift.controlToken },
+      });
+      expect(headerToken.status).toBe(200);
+      expect(ledger.getShift(shift.id)!.status).toBe("stopped");
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  it("stops a shift paused for more than 60 seconds, pays it pro rata and frees the slot", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net, { maxRunningShifts: 1 });
+    const s = engine.startShift("judges", "a");
+    await advance(engine, 4_000);
+    engine.pause(s.id);
+    // a fresh pause still holds the only slot
+    expect(() => engine.startShift("judges", "b")).toThrow(/Other visitors/);
+    await advance(engine, 61_000, 500);
+    const after = ledger.getShift(s.id)!;
+    expect(after.status).toBe("stopped");
+    expect(ledger.eventsForShift(s.id).some((e) => e.type === "stop" && /Paused for more than 60 seconds/.test(e.detail ?? ""))).toBe(true);
+    // paid for the 4 seconds worked (a 10 s demo hour), not the whole hour
+    const paid = ledger.paidForShift(s.id);
+    expect(paid).toBeGreaterThan(HOUR_PAY * 0.3);
+    expect(paid).toBeLessThan(HOUR_PAY * 0.5);
+    expect(net.balances.worker).toBeGreaterThanOrEqual(paid);
+    // the slot is free again
+    expect(() => engine.startShift("judges", "b")).not.toThrow();
+  });
+
+  it("excludes shifts paused longer than 60 s from the running count", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net);
+    const s = engine.startShift("judges", "a");
+    engine.pause(s.id);
+    expect(ledger.countRunning("test", t - 60_000)).toBe(1);
+    t += 61_000;
+    expect(ledger.countRunning("test", t - 60_000)).toBe(0);
+  });
+
+  it("rejects employer-off on an ended shift with 409, and an ended shift never waits on an off server", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net);
+    const a = engine.startShift("judges", "a");
+    engine.stopShift(a.id);
+    expect(() => engine.setEmployerOnline(a.id, false)).toThrowError(expect.objectContaining({ status: 409 }));
+
+    // a shift that finishes while the employer server is off is still closed and refilled
+    const b = engine.startShift("judges", "b");
+    engine.setEmployerOnline(b.id, false);
+    await advance(engine, 31_000);
+    expect(ledger.getShift(b.id)!.status).toBe("completed");
+    expect(ledger.getShift(b.id)!.closed).toBe(0); // still waiting for the grace period
+    await advance(engine, 16_000);
+    const done = ledger.getShift(b.id)!;
+    expect(done.employer_online).toBe(1);
+    expect(done.closed).toBe(1);
+    expect(hourRows(ledger, b.id).map((r) => r.status)).toEqual(["paid", "paid", "paid"]);
+  });
+
+  it("cannot overcommit the float when starts arrive at the same moment", async () => {
+    const net = new FakeNetwork();
+    net.balances.employer = 1000e8; // one shift is 3 x 180 = 540 CKB, two would be 1080
+    const { engine, ledger } = await boot(net, { maxRunningShifts: 5 });
+    const results = await Promise.allSettled([
+      engine.startShiftGuarded("judges", "a"),
+      engine.startShiftGuarded("judges", "b"),
+      engine.startShiftGuarded("judges", "c"),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const r of results.filter((x) => x.status === "rejected")) {
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ status: 503 });
+    }
+    expect(ledger.countRunning("test")).toBe(1);
+    // and the one that started can be paid in full
+    await advance(engine, 31_000);
+    expect(hourRows(ledger, results.find((r) => r.status === "fulfilled")!.status === "fulfilled" ? (results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<{ id: string }>).value.id : "").map((r) => r.status)).toEqual(["paid", "paid", "paid"]);
+  });
+});
+
+describe("pay your own invoice", () => {
+  async function outsideInvoice(net: FakeNetwork, ckb: number) {
+    const inv = await fakeNode(net, "worker").newInvoice(ckb * 1e8, "outside");
+    return inv.invoice_address;
+  }
+
+  it("pays a real invoice once, logs it as an external payout and applies the caps", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net);
+    const invoice = await outsideInvoice(net, 2);
+    const row = await engine.payExternal(invoice, "visitor");
+    expect(row.kind).toBe("external");
+    expect(row.status).toBe("paid");
+    expect(row.amount).toBe(2e8);
+    expect(net.settled).toHaveLength(1);
+    expect(ledger.proof("test", 10, 0, "external")).toHaveLength(1);
+    // the same invoice again does not pay twice
+    await engine.payExternal(invoice, "visitor");
+    expect(net.settled).toHaveLength(1);
+
+    await expect(engine.payExternal(await outsideInvoice(net, 6), "v2")).rejects.toMatchObject({ status: 400 });
+    await expect(engine.payExternal("not an invoice", "v2")).rejects.toMatchObject({ status: 400 });
+    await expect(engine.payExternal("fibt" + "a".repeat(40), "v2")).rejects.toMatchObject({ status: 400 });
+    expect(net.settled).toHaveLength(1);
+  });
+
+  it("limits each visitor to 3 an hour and the whole demo to 50 CKB a day", async () => {
+    const net = new FakeNetwork();
+    const { engine } = await boot(net);
+    for (let i = 0; i < 3; i++) await engine.payExternal(await outsideInvoice(net, 1), "same");
+    await expect(engine.payExternal(await outsideInvoice(net, 1), "same")).rejects.toMatchObject({ status: 429 });
+    for (let i = 0; i < 9; i++) await engine.payExternal(await outsideInvoice(net, 5), `v${i}`);
+    await expect(engine.payExternal(await outsideInvoice(net, 5), "late")).rejects.toMatchObject({ status: 429 });
+  });
+
+  it("returns an honest error when the invoice cannot be routed, with no fake success", async () => {
+    const net = new FakeNetwork();
+    const { engine, ledger } = await boot(net);
+    const { FiberRpcError } = await import("../../server/src/fiber.ts");
+    net.beforeSend = () => {
+      throw new FiberRpcError("Failed to build route, no path found", -32000);
+    };
+    await expect(engine.payExternal(await outsideInvoice(net, 1), "visitor")).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining("no path found"),
+    });
+    expect(net.settled).toHaveLength(0);
+    expect(ledger.proof("test", 10, 0, "external")).toHaveLength(0);
   });
 });

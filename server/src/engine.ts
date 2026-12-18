@@ -7,11 +7,11 @@
 // 2. The worker invoice is saved on that row before it is paid. After a crash
 //    the engine asks the employer node about that payment hash and, if it was
 //    never sent, pays the same invoice. Fiber never settles one invoice twice.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Config, Mode } from "./config.ts";
 import type { Ledger, PayoutRow, ShiftRow } from "./db.ts";
 import { FiberRpcError, peerIdFromPubkey } from "./fiber.ts";
-import type { Channel, NewInvoiceResult, Payment, InvoiceInfo, NodeInfo } from "./fiber.ts";
+import type { Channel, NewInvoiceResult, Payment, InvoiceInfo, NodeInfo, ParsedInvoice } from "./fiber.ts";
 import { fromHex, hourPayShannons } from "./money.ts";
 
 /** The subset of the Fiber client the engine uses (lets tests count calls). */
@@ -24,6 +24,7 @@ export interface FiberLike {
   sendPayment(invoice: string): Promise<Payment>;
   getPayment(paymentHash: string): Promise<Payment>;
   getInvoice(paymentHash: string): Promise<InvoiceInfo>;
+  parseInvoice(invoice: string): Promise<ParsedInvoice>;
 }
 
 export interface ChannelState {
@@ -95,6 +96,7 @@ export class Engine {
   private recovering = false;
   private refilling = false;
   private paying = new Set<string>();
+  private startLock: Promise<void> = Promise.resolve();
 
   constructor(cfg: Config, ledger: Ledger, employer: FiberLike, worker: FiberLike, now: () => number = Date.now) {
     this.cfg = cfg;
@@ -222,7 +224,54 @@ export class Engine {
 
   // shifts
 
-  startShift(mode: Mode, client: string): ShiftRow {
+  /**
+   * Starts a shift from the HTTP layer. Starts run one at a time, and the channel
+   * balance is read with a short timeout (or taken from a very recent read), so a
+   * burst of starts gets a clean 201 or 429 and can never overcommit the float.
+   */
+  async startShiftGuarded(mode: Mode, client: string): Promise<StartedShift> {
+    const run = async () => {
+      if (!(this.channel.ok && this.now() - this.channel.checkedAt < 2000)) {
+        await Promise.race([this.refreshNodes(), sleep(1500)]);
+      }
+      return this.startShift(mode, client);
+    };
+    const p = this.startLock.then(run, run);
+    this.startLock = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    return p;
+  }
+
+  /** True if `token` is the control token this shift was started with. */
+  checkToken(id: string, token: string): boolean {
+    const s = this.ledger.getShift(id);
+    if (!s || !s.token_hash || !token) return false;
+    const given = Buffer.from(sha256(token), "hex");
+    const stored = Buffer.from(s.token_hash, "hex");
+    return given.length === stored.length && timingSafeEqual(given, stored);
+  }
+
+  /** Money still owed on shifts that are open, counted at the worst case. */
+  reservedFloat(now = this.now()): number {
+    let total = 0;
+    for (const s of this.ledger.openShifts()) {
+      if (s.status === "float_low" || s.status === "error") continue; // already stopped paying
+      const stalePaused = s.status === "paused" && s.paused_at !== null && now - s.paused_at > this.cfg.pausedAutoStopMs;
+      let owed: number;
+      if (ENDED.has(s.status) || stalePaused) {
+        const worked = Math.min(workedMs(s, now), s.hours * s.hour_ms);
+        owed = Math.round((s.hour_pay * worked) / s.hour_ms);
+      } else {
+        owed = s.hours * s.hour_pay;
+      }
+      total += Math.max(0, owed - this.ledger.paidForShift(s.id));
+    }
+    return total;
+  }
+
+  startShift(mode: Mode, client: string): StartedShift {
     const now = this.now();
     const m = this.cfg.modes[mode];
     if (!m) throw new StartError(400, "unknown mode");
@@ -234,14 +283,15 @@ export class Engine {
       const wait = Math.ceil((this.cfg.startCooldownMs - (now - last)) / 1000);
       throw new StartError(429, `You just started a shift. Try again in ${wait} seconds.`);
     }
-    if (this.ledger.countRunning(this.cfg.namespace) >= this.cfg.maxRunningShifts) {
+    if (this.ledger.countRunning(this.cfg.namespace, now - this.cfg.pausedAutoStopMs) >= this.cfg.maxRunningShifts) {
       throw new StartError(429, "Other visitors are running live shifts right now. Try again in about 30 seconds.");
     }
     if (this.ledger.countShiftsSince(this.cfg.namespace, now - 86_400_000) >= this.cfg.maxShiftsPerDay) {
       throw new StartError(429, "Today's demo shift limit is reached. Every past receipt is still on the proof page.");
     }
+    const controlToken = randomBytes(32).toString("hex");
     const hourPay = hourPayShannons(this.cfg.hourlyRateCents, this.cfg.centsPerCkb);
-    if (this.availableFloat() < hourPay * m.hours) {
+    if (this.availableFloat() - this.reservedFloat(now) < hourPay * m.hours) {
       void this.refillAll();
       throw new StartError(
         503,
@@ -273,12 +323,13 @@ export class Engine {
       note: null,
       channel_id: this.channel.channelId,
       client,
+      token_hash: sha256(controlToken),
     };
     this.ledger.insertShift(shift);
     this.ledger.addEvent(shift.id, "start", `Shift started at Maya's Cafe. Demo hour = ${m.hourMs / 1000} seconds.`, now);
     this.lastStartByClient.set(client, now);
     if (this.lastStartByClient.size > 5000) this.lastStartByClient.clear();
-    return shift;
+    return { ...shift, controlToken };
   }
 
   pause(id: string) {
@@ -299,7 +350,7 @@ export class Engine {
     return this.mustShift(id);
   }
 
-  stopShift(id: string) {
+  stopShift(id: string, reason: "employer" | "paused too long" = "employer") {
     const s = this.mustShift(id);
     if (ENDED.has(s.status)) return s;
     const now = this.now();
@@ -308,7 +359,9 @@ export class Engine {
     this.ledger.addEvent(
       id,
       "stop",
-      s.employer_online
+      reason === "paused too long"
+        ? `Paused for more than ${Math.round(this.cfg.pausedAutoStopMs / 1000)} seconds, so the shift was stopped. Every finished hour stays paid, and the time worked is paid now.`
+        : s.employer_online
         ? "Shift stopped by the employer. Every finished hour stays paid, and the time worked in this hour is paid now."
         : "Shift stopped. The employer server is off, so the remaining pay is sent the moment it is back.",
       now,
@@ -316,12 +369,22 @@ export class Engine {
     return this.mustShift(id);
   }
 
-  setEmployerOnline(id: string, online: boolean) {
+  setEmployerOnline(id: string, online: boolean, auto = false) {
     const s = this.mustShift(id);
     const now = this.now();
+    if (!online && ENDED.has(s.status)) {
+      throw new StartError(409, "This shift has already ended, so the employer server cannot be switched off for it.");
+    }
     if (online && !s.employer_online) {
       this.ledger.updateShift(id, { employer_online: 1, employer_on_at: now });
-      this.ledger.addEvent(id, "employer_on", "Employer server is back. Any finished hour it missed is paid now, once.", now);
+      this.ledger.addEvent(
+        id,
+        "employer_on",
+        auto
+          ? "The shift had ended, so the employer server was switched back on. Anything still owed is paid now, once."
+          : "Employer server is back. Any finished hour it missed is paid now, once.",
+        now,
+      );
     } else if (!online && s.employer_online) {
       this.ledger.updateShift(id, { employer_online: 0, employer_off_at: now, employer_on_at: null });
       this.ledger.addEvent(
@@ -364,7 +427,11 @@ export class Engine {
     }
     for (const s of this.ledger.openShifts()) {
       try {
-        this.plan(s);
+        if (s.status === "paused" && s.paused_at !== null && this.now() - s.paused_at > this.cfg.pausedAutoStopMs) {
+          this.stopShift(s.id, "paused too long");
+          s.status = "stopped";
+        }
+        this.plan(this.ledger.getShift(s.id) ?? s);
       } catch (e) {
         console.error("plan failed", s.id, (e as Error).message);
       }
@@ -391,7 +458,11 @@ export class Engine {
       return;
     }
 
-    if (!s.employer_online) return;
+    if (!s.employer_online) {
+      // an ended shift never waits on a switched off employer server forever: pay and refill must happen
+      if (ended && now - (s.ended_at ?? now) > this.cfg.endedOfflineGraceMs) this.setEmployerOnline(s.id, true, true);
+      return;
+    }
 
     const rows = this.ledger.payoutsForShift(s.id);
 
@@ -468,6 +539,7 @@ export class Engine {
       created_at: now,
       channel_id: this.channel.channelId,
       recovered: this.missedHour(s, p.due, now) ? 1 : 0,
+      bal_before: this.channel.workerBalance,
     });
     const row = this.ledger.getPayout(key);
     if (created && row) this.launch(s, row);
@@ -608,9 +680,11 @@ export class Engine {
           fiber_ms: Math.max(0, fromHex(p.last_updated_at) - fromHex(p.created_at)),
           error: null,
         });
-        // worker side check, outside the timing
-        void this.confirmOnPayee(key, payee, hash);
-        void this.freshChannel();
+        const kind = this.ledger.getPayout(key)?.kind;
+        // worker side check, outside the timing (an outside invoice has no worker side of ours)
+        if (kind !== "external") void this.confirmOnPayee(key, payee, hash);
+        await this.freshChannel();
+        this.ledger.updatePayout(key, { bal_after: this.channel.workerBalance });
         return;
       }
       if (p.status === "Failed") {
@@ -661,6 +735,82 @@ export class Engine {
         this.ledger.addEvent(s.id, "error", `A payment could not be made: ${message}. The shift stopped. Nothing was faked.`, now);
       }
     }
+  }
+
+  // paying an invoice from outside (the "pay your own Fiber testnet invoice" panel)
+
+  /**
+   * Pays one Fiber testnet invoice supplied by a visitor, from the employer node, for real.
+   * Small caps per invoice, per visitor and per day. Any failure is returned as an honest error.
+   */
+  async payExternal(invoiceText: string, client: string): Promise<PayoutRow> {
+    const invoice = invoiceText.trim();
+    if (invoice.length > 4000 || !/^fibt[0-9a-z]{20,}$/i.test(invoice)) {
+      throw new StartError(400, "That does not look like a Fiber testnet invoice. It should start with fibt.");
+    }
+    if (!this.channel.ok || !this.recovered) {
+      throw new StartError(503, "The payment channel is not ready right now. Nothing was sent.");
+    }
+    const now = this.now();
+    const lim = this.cfg.external;
+    if (this.ledger.countExternalSince(client, now - 3_600_000) >= lim.maxPerHour) {
+      throw new StartError(429, `Limit reached: ${lim.maxPerHour} outside invoices per hour. Try again later.`);
+    }
+    let parsed: ParsedInvoice;
+    try {
+      parsed = await this.employer.parseInvoice(invoice);
+    } catch (e) {
+      throw new StartError(400, `The Fiber node could not read that invoice (${(e as Error).message}). Nothing was sent.`);
+    }
+    if (parsed.invoice.currency !== "Fibt") throw new StartError(400, "Only Fiber testnet (Fibt) invoices are accepted.");
+    const amount = parsed.invoice.amount ? fromHex(parsed.invoice.amount) : 0;
+    if (amount <= 0) throw new StartError(400, "The invoice has no amount. Create one with an amount of 5 CKB or less.");
+    if (amount > lim.maxPerInvoiceShannons) {
+      throw new StartError(400, `That invoice is for ${(amount / 1e8).toFixed(2)} CKB. The limit is ${lim.maxPerInvoiceShannons / 1e8} CKB per invoice.`);
+    }
+    if (this.ledger.externalShannonsSince(now - 86_400_000) + amount > lim.maxPerDayShannons) {
+      throw new StartError(429, `The daily limit of ${lim.maxPerDayShannons / 1e8} CKB for outside invoices is used up. Try again tomorrow.`);
+    }
+    if (amount > this.availableFloat() - this.reservedFloat(now)) {
+      throw new StartError(503, "The payroll float is too low to pay this right now. Nothing was sent.");
+    }
+    const hash = parsed.invoice.data.payment_hash;
+    const key = `ext:${hash}`;
+    const created = this.ledger.claimPayout({
+      key,
+      shift_id: "s_external",
+      namespace: this.cfg.namespace,
+      kind: "external",
+      hour: 0,
+      tick: 0,
+      partial_ms: 0,
+      amount,
+      due_at: now,
+      created_at: now,
+      channel_id: this.channel.channelId,
+      recovered: 0,
+      bal_before: this.channel.workerBalance,
+    });
+    if (!created) {
+      const old = this.ledger.getPayout(key)!;
+      if (old.status === "paid") return old;
+      throw new StartError(409, "That invoice was already submitted. Fiber pays an invoice only once.");
+    }
+    this.ledger.setPayoutClient(key, client);
+    this.ledger.updatePayout(key, { status: "invoiced", invoice, payment_hash: hash });
+    try {
+      await this.pay(this.ledger.getPayout(key)!);
+    } catch (e) {
+      throw new StartError(
+        502,
+        `Could not confirm the payment: ${(e as Error).message}. It is recorded as unfinished and is checked again after a restart. Nothing was faked.`,
+      );
+    }
+    const done = this.ledger.getPayout(key)!;
+    if (done.status === "failed") {
+      throw new StartError(422, `The payment did not go through: ${done.error ?? "unknown reason"}. No money moved.`);
+    }
+    return done;
   }
 
   // recovery
@@ -741,4 +891,10 @@ export class Engine {
 
 function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+export type StartedShift = ShiftRow & { controlToken: string };
+
+function sha256(s: string): string {
+  return createHash("sha256").update(s).digest("hex");
 }

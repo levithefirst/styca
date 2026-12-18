@@ -67,6 +67,11 @@ export function fakeNode(net: FakeNetwork, name: "employer" | "worker"): FiberLi
       if (!p || p.payer !== name) throw new FiberRpcError("Payment session not found", -32000);
       return { payment_hash: hash, status: p.status, created_at: "0x1", last_updated_at: "0x3", fee: "0x0" };
     },
+    async parseInvoice(invoice: string) {
+      const inv = net.invoices.get(invoice);
+      if (!inv) throw new FiberRpcError("invalid invoice", -32602);
+      return { invoice: { currency: "Fibt", amount: "0x" + BigInt(inv.amount).toString(16), data: { payment_hash: invoice.slice(4), timestamp: "0x1" } } };
+    },
     async getInvoice(hash: string) {
       const inv = net.invoices.get("fibt" + hash);
       if (!inv) throw new FiberRpcError("not found", -32000);

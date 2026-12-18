@@ -47,6 +47,12 @@ export interface Config {
   /** Return demo pay from the worker node to the employer node after each shift. */
   refillAfterShift: boolean;
   paymentConcurrency: number;
+  /** A shift paused longer than this is stopped and paid for the time worked. */
+  pausedAutoStopMs: number;
+  /** An ended shift whose employer server is still off gets it switched back on after this long. */
+  endedOfflineGraceMs: number;
+  /** Per IP limits for the "pay your own invoice" panel. */
+  external: { maxPerHour: number; maxPerInvoiceShannons: number; maxPerDayShannons: number };
 }
 
 export function loadConfig(): Config {
@@ -65,7 +71,7 @@ export function loadConfig(): Config {
     centsPerCkb: num("STYCA_CENTS_PER_CKB", 10),
     modes: {
       judges: {
-        hourMs: num("STYCA_JUDGES_HOUR_MS", 10_000),
+        hourMs: num("STYCA_JUDGES_HOUR_MS", 8_000),
         tickMs: num("STYCA_JUDGES_TICK_MS", 1_000),
         hours: num("STYCA_JUDGES_HOURS", 3),
       },
@@ -75,11 +81,18 @@ export function loadConfig(): Config {
         hours: num("STYCA_TRY_HOURS", 3),
       },
     },
-    maxRunningShifts: num("STYCA_MAX_RUNNING_SHIFTS", 2),
+    maxRunningShifts: num("STYCA_MAX_RUNNING_SHIFTS", 4),
     startCooldownMs: num("STYCA_START_COOLDOWN_MS", 15_000),
     maxShiftsPerDay: num("STYCA_MAX_SHIFTS_PER_DAY", 400),
     floatReserveShannons: num("STYCA_FLOAT_RESERVE_SHANNONS", 10 * 100_000_000),
     refillAfterShift: str("STYCA_REFILL_AFTER_SHIFT", "true") === "true",
     paymentConcurrency: num("STYCA_PAYMENT_CONCURRENCY", 2),
+    pausedAutoStopMs: num("STYCA_PAUSED_AUTO_STOP_MS", 60_000),
+    endedOfflineGraceMs: num("STYCA_ENDED_OFFLINE_GRACE_MS", 15_000),
+    external: {
+      maxPerHour: num("STYCA_EXTERNAL_MAX_PER_HOUR", 3),
+      maxPerInvoiceShannons: num("STYCA_EXTERNAL_MAX_CKB", 5) * 100_000_000,
+      maxPerDayShannons: num("STYCA_EXTERNAL_MAX_CKB_PER_DAY", 50) * 100_000_000,
+    },
   };
 }

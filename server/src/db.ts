@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export type ShiftStatus = "running" | "paused" | "stopped" | "completed" | "float_low" | "error";
-export type PayoutKind = "hour" | "tick" | "refill";
+export type PayoutKind = "hour" | "tick" | "refill" | "external";
 export type PayoutStatus = "new" | "invoiced" | "sent" | "paid" | "failed";
 
 export interface ShiftRow {
@@ -33,6 +33,8 @@ export interface ShiftRow {
   note: string | null;
   channel_id: string | null;
   client: string | null;
+  /** SHA-256 of the per-shift control token. The token itself is never stored. */
+  token_hash: string | null;
 }
 
 export interface PayoutRow {
@@ -59,6 +61,10 @@ export interface PayoutRow {
   channel_id: string | null;
   error: string | null;
   recovered: number;
+  /** Worker side channel balance (shannons) just before the payment and just after it settled. */
+  bal_before: number | null;
+  bal_after: number | null;
+  worker_name?: string | null;
 }
 
 export interface EventRow {
@@ -94,7 +100,8 @@ CREATE TABLE IF NOT EXISTS shifts (
   closed INTEGER NOT NULL DEFAULT 0,
   note TEXT,
   channel_id TEXT,
-  client TEXT
+  client TEXT,
+  token_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS shifts_open ON shifts(closed, status);
 CREATE TABLE IF NOT EXISTS payouts (
@@ -120,7 +127,10 @@ CREATE TABLE IF NOT EXISTS payouts (
   worker_status TEXT,
   channel_id TEXT,
   error TEXT,
-  recovered INTEGER NOT NULL DEFAULT 0
+  recovered INTEGER NOT NULL DEFAULT 0,
+  bal_before INTEGER,
+  bal_after INTEGER,
+  client TEXT
 );
 CREATE INDEX IF NOT EXISTS payouts_shift ON payouts(shift_id);
 CREATE INDEX IF NOT EXISTS payouts_ns_paid ON payouts(namespace, status, paid_at);
@@ -146,6 +156,10 @@ export class Ledger {
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;");
     this.db.exec(SCHEMA);
     const cols = (this.db.prepare("PRAGMA table_info(shifts)").all() as { name: string }[]).map((c) => c.name);
+    const pcols = (this.db.prepare("PRAGMA table_info(payouts)").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["bal_before", "bal_after"]) if (!pcols.includes(c)) this.db.exec(`ALTER TABLE payouts ADD COLUMN ${c} INTEGER`);
+    if (!pcols.includes("client")) this.db.exec("ALTER TABLE payouts ADD COLUMN client TEXT");
+    if (!cols.includes("token_hash")) this.db.exec("ALTER TABLE shifts ADD COLUMN token_hash TEXT");
     if (!cols.includes("employer_on_at")) this.db.exec("ALTER TABLE shifts ADD COLUMN employer_on_at INTEGER");
   }
 
@@ -160,10 +174,10 @@ export class Ledger {
       .prepare(
         `INSERT INTO shifts (id, namespace, mode, employer, worker, hour_ms, tick_ms, hours, hour_pay, rate_cents,
           cents_per_ckb, status, started_at, paused_at, paused_total, ended_at, worked_at_end, employer_online,
-          employer_off_at, employer_on_at, closed, note, channel_id, client)
+          employer_off_at, employer_on_at, closed, note, channel_id, client, token_hash)
          VALUES ($id, $namespace, $mode, $employer, $worker, $hour_ms, $tick_ms, $hours, $hour_pay, $rate_cents,
           $cents_per_ckb, $status, $started_at, $paused_at, $paused_total, $ended_at, $worked_at_end, $employer_online,
-          $employer_off_at, $employer_on_at, $closed, $note, $channel_id, $client)`,
+          $employer_off_at, $employer_on_at, $closed, $note, $channel_id, $client, $token_hash)`,
       )
       .run(s as unknown as Params);
   }
@@ -183,10 +197,13 @@ export class Ledger {
     return this.db.prepare("SELECT * FROM shifts WHERE closed = 0 ORDER BY started_at").all() as unknown as ShiftRow[];
   }
 
-  countRunning(namespace: string): number {
+  /** Shifts holding a slot: running, or paused since `pausedAfter` or later (older pauses are about to be stopped). */
+  countRunning(namespace: string, pausedAfter = 0): number {
     const r = this.db
-      .prepare("SELECT COUNT(*) AS n FROM shifts WHERE namespace = ? AND status IN ('running','paused')")
-      .get(namespace) as { n: number };
+      .prepare(
+        "SELECT COUNT(*) AS n FROM shifts WHERE namespace = ? AND (status = 'running' OR (status = 'paused' AND paused_at > ?))",
+      )
+      .get(namespace, pausedAfter) as { n: number };
     return r.n;
   }
 
@@ -200,15 +217,15 @@ export class Ledger {
   // payouts
 
   /** Inserts a payout row only if its key is new. Returns true if this call created it. */
-  claimPayout(p: Omit<PayoutRow, "status" | "attempts" | "invoice" | "payment_hash" | "fee" | "sent_at" | "paid_at" | "settle_ms" | "fiber_ms" | "worker_status" | "error">): boolean {
+  claimPayout(p: Omit<PayoutRow, "status" | "attempts" | "invoice" | "payment_hash" | "fee" | "sent_at" | "paid_at" | "settle_ms" | "fiber_ms" | "worker_status" | "error" | "bal_before" | "bal_after" | "worker_name"> & { bal_before?: number | null }): boolean {
     const r = this.db
       .prepare(
         `INSERT OR IGNORE INTO payouts (key, shift_id, namespace, kind, hour, tick, partial_ms, amount, status, due_at,
-          created_at, channel_id, recovered)
+          created_at, channel_id, recovered, bal_before)
          VALUES ($key, $shift_id, $namespace, $kind, $hour, $tick, $partial_ms, $amount, 'new', $due_at, $created_at,
-          $channel_id, $recovered)`,
+          $channel_id, $recovered, $bal_before)`,
       )
-      .run(p as unknown as Params);
+      .run({ bal_before: null, ...p } as unknown as Params);
     return Number(r.changes) === 1;
   }
 
@@ -249,10 +266,34 @@ export class Ledger {
     return r.s;
   }
 
-  proof(namespace: string, limit: number, offset = 0): PayoutRow[] {
+  proof(namespace: string, limit: number, offset = 0, kind: string | null = null): PayoutRow[] {
     return this.db
-      .prepare("SELECT * FROM payouts WHERE namespace = ? AND status = 'paid' ORDER BY paid_at DESC LIMIT ? OFFSET ?")
-      .all(namespace, limit, offset) as unknown as PayoutRow[];
+      .prepare(
+        `SELECT p.*, s.worker AS worker_name FROM payouts p LEFT JOIN shifts s ON s.id = p.shift_id
+         WHERE p.namespace = ? AND p.status = 'paid' AND (? IS NULL OR p.kind = ?)
+         ORDER BY p.paid_at DESC LIMIT ? OFFSET ?`,
+      )
+      .all(namespace, kind, kind, limit, offset) as unknown as PayoutRow[];
+  }
+
+  setPayoutClient(key: string, client: string) {
+    this.db.prepare("UPDATE payouts SET client = ? WHERE key = ?").run(client, key);
+  }
+
+  /** External payouts started by one client since a time (any status except failed). */
+  countExternalSince(client: string, since: number): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM payouts WHERE kind = 'external' AND client = ? AND created_at >= ? AND status != 'failed'")
+      .get(client, since) as { n: number };
+    return r.n;
+  }
+
+  /** CKB (shannons) sent to outside invoices since a time, counting anything that may still settle. */
+  externalShannonsSince(since: number): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(amount),0) AS s FROM payouts WHERE kind = 'external' AND created_at >= ? AND status != 'failed'")
+      .get(since) as { s: number };
+    return r.s;
   }
 
   /** One row per paid hour: the closing payment plus the live pay in that hour. */
@@ -266,7 +307,10 @@ export class Ledger {
            (SELECT COALESCE(SUM(t.fee),0) FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
               AND t.kind IN ('hour','tick') AND t.status = 'paid') AS fees,
            (SELECT COUNT(*) FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
-              AND t.kind IN ('hour','tick') AND t.status = 'paid') AS payments
+              AND t.kind IN ('hour','tick') AND t.status = 'paid') AS payments,
+           (SELECT t.bal_before FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
+              AND t.kind IN ('hour','tick') AND t.status = 'paid' ORDER BY t.created_at LIMIT 1) AS bal_before,
+           h.bal_after AS bal_after
          FROM payouts h WHERE h.namespace = ? AND h.kind = 'hour' AND h.status = 'paid'
          ORDER BY h.paid_at DESC LIMIT ?`,
       )
@@ -284,6 +328,8 @@ export class Ledger {
       total: number;
       fees: number;
       payments: number;
+      bal_before: number | null;
+      bal_after: number | null;
     }[];
   }
 
@@ -314,6 +360,8 @@ export class Ledger {
       paychecks: by("hour").n,
       ticks: by("tick").n,
       refills: by("refill").n,
+      externalPayouts: by("external").n,
+      externalShannons: by("external").amount,
       paidShannons: by("hour").amount + by("tick").amount,
       feeShannons: by("hour").fee + by("tick").fee,
       medianHourEndToPaidMs: median(settle),
