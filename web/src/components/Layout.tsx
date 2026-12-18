@@ -10,10 +10,15 @@ const NAV = [
   { to: "/docs", label: "How it works" },
 ];
 
+/** The approved mark (light and dark versions, switched in CSS) next to the lowercase wordmark. */
 function Wordmark() {
   return (
-    <span className="font-display text-[1.6rem] font-semibold leading-none tracking-tight">
-      styca<span className="text-paid">.</span>
+    <span className="inline-flex items-center gap-2">
+      <img src="/brand/logo-mark.png" alt="" width={36} height={36} className="logo-light h-9 w-9" />
+      <img src="/brand/logo-mark-dark.png" alt="" width={36} height={36} className="logo-dark h-9 w-9" />
+      <span className="font-display text-[1.6rem] font-semibold leading-none tracking-tight">
+        styca<span className="text-paid">.</span>
+      </span>
     </span>
   );
 }

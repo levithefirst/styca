@@ -141,7 +141,6 @@ The first real invoice payment and keysend made while building this, with the ch
 - **Rate limits:** one start per visitor every 15 s, at most 2 running shifts, 400 a day, and no start unless the float covers the whole shift.
 - **Fonts:** Fraunces for headings, the system sans for text, tabular numbers for money. Self-hosted, no font CDN.
 - **Base image** comes through Google's Docker Hub mirror (`mirror.gcr.io`) to avoid Hub pull limits.
-- **Logo:** no files were in `public/brand/`, so the site uses a "styca." wordmark and a check-mark favicon until the real logo is ready.
 - **Contact** in the footer links to X (@levithefirst).
 
 ## Roadmap
