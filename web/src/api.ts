@@ -1,7 +1,7 @@
 export interface Payout {
   key: string;
   shiftId: string;
-  kind: "hour" | "tick" | "refill";
+  kind: "hour" | "tick" | "refill" | "external";
   hour: number;
   tick: number;
   partialMs: number;
@@ -19,6 +19,9 @@ export interface Payout {
   workerInvoice: string | null;
   channelId: string | null;
   recovered: boolean;
+  workerBalanceBeforeCkb: number | null;
+  workerBalanceAfterCkb: number | null;
+  workerName: string | null;
   error: string | null;
 }
 
@@ -58,6 +61,8 @@ export interface ProofTotals {
   paychecks: number;
   ticks: number;
   refills: number;
+  externalPayouts: number;
+  externalShannons: number;
   paidShannons: number;
   feeShannons: number;
   paidCkb: number;
@@ -111,6 +116,8 @@ export interface Paycheck {
   recovered: boolean;
   channelId: string | null;
   workerInvoice: string | null;
+  workerBalanceBeforeCkb: number | null;
+  workerBalanceAfterCkb: number | null;
 }
 
 export class ApiError extends Error {
@@ -133,12 +140,48 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** The control token for a shift lives only in this tab's session storage. */
+const tokenKey = (id: string) => `styca-token:${id}`;
+
+const memoryTokens = new Map<string, string>();
+
+function readToken(id: string): string {
+  const mem = memoryTokens.get(id);
+  if (mem) return mem;
+  try {
+    return sessionStorage.getItem(tokenKey(id)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function saveToken(id: string, token: string) {
+  memoryTokens.set(id, token);
+  try {
+    sessionStorage.setItem(tokenKey(id), token);
+  } catch {
+    // memory copy still works for this page view
+  }
+}
+
+export function hasToken(id: string): boolean {
+  return !!readToken(id);
+}
+
 export const api = {
   status: () => req<Status>("/api/status"),
-  start: (mode: "judges" | "try") => req<Shift>("/api/shifts", { method: "POST", body: JSON.stringify({ mode }) }),
+  start: async (mode: "judges" | "try") => {
+    const { controlToken, ...shift } = await req<Shift & { controlToken: string }>("/api/shifts", {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    });
+    saveToken(shift.id, controlToken);
+    return shift as Shift;
+  },
   shift: (id: string) => req<Shift>(`/api/shifts/${id}`),
   action: (id: string, action: "pause" | "resume" | "stop" | "employer-off" | "employer-on") =>
-    req<Shift>(`/api/shifts/${id}/${action}`, { method: "POST" }),
+    req<Shift>(`/api/shifts/${id}/${action}`, { method: "POST", headers: { "x-shift-token": readToken(id) } }),
+  externalPayout: (invoice: string) => req<Payout>("/api/external-payout", { method: "POST", body: JSON.stringify({ invoice }) }),
   paychecks: (limit = 20) => req<{ paychecks: Paycheck[] }>(`/api/paychecks?limit=${limit}`),
   proof: (limit = 100, offset = 0) => req<{ totals: ProofTotals; payments: Payout[] }>(`/api/proof?limit=${limit}&offset=${offset}`),
 };

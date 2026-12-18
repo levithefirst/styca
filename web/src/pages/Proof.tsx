@@ -1,15 +1,22 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Payout, ProofTotals } from "../api";
-import { useTitle } from "../hooks";
-import { Download } from "../icons";
+import { useStatus, useTitle } from "../hooks";
+import { Download, External } from "../icons";
 import { ckb, dateTime, ms, seconds, shortHash, usd } from "../format";
 import { CopyHash } from "../components/ShiftParts";
+import { EXPLORER_TX } from "../api";
 import { ProofLine } from "../components/ProofLine";
 
 const PAGE = 100;
-type Filter = "all" | "hour" | "tick" | "refill";
-const LABEL: Record<Payout["kind"], string> = { hour: "Hourly paycheck", tick: "Live pay", refill: "Demo refill" };
+type Filter = "all" | "hour" | "tick" | "refill" | "external";
+const LABEL: Record<Payout["kind"], string> = { hour: "Hourly paycheck", tick: "Live pay", refill: "Demo refill", external: "Outside invoice" };
+
+function what(r: Payout, short = false) {
+  if (r.kind === "refill" || r.kind === "external") return LABEL[r.kind];
+  const step = r.kind === "tick" ? (short ? `.${r.tick}` : ` step ${r.tick}`) : "";
+  return `${LABEL[r.kind]}${short ? ` · h${r.hour}` : `, hour ${r.hour}`}${step}`;
+}
 
 export function Proof() {
   useTitle("Every receipt: real Fiber payments, newest first | Styca", "Every payment Styca has made on Fiber Network testnet, with time, amount, fee, settle time and payment hash. Export as CSV or JSON.");
@@ -18,6 +25,7 @@ export function Proof() {
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
+  const { status } = useStatus(10_000);
 
   useEffect(() => {
     api
@@ -48,13 +56,39 @@ export function Proof() {
       </p>
       <div className="mt-5"><ProofLine /></div>
 
+      <section className="panel mt-6 p-5" aria-labelledby="chan-h">
+        <h2 id="chan-h" className="text-xl">The payment channel behind these receipts</h2>
+        <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-muted">Channel ID</dt>
+          <dd className="hash">{status?.channel.channelId ?? "not ready"}</dd>
+          <dt className="text-muted">Funding transaction</dt>
+          <dd>
+            {status?.channel.fundingTx ? (
+              <a href={EXPLORER_TX + status.channel.fundingTx} target="_blank" rel="noopener" className="hash inline-flex min-h-11 items-center gap-1 sm:min-h-0">
+                {status.channel.fundingTx} <External size={14} />
+                <span className="sr-only">(opens the CKB testnet explorer)</span>
+              </a>
+            ) : (
+              "n/a"
+            )}
+          </dd>
+        </dl>
+        <p className="num mt-4 rounded-md bg-wash px-3 py-2 text-sm">
+          <span className="text-muted">Early-pay app: </span>
+          <span className="font-semibold text-stopped">$1.50 to $9.74 fee per transfer</span>
+          <span className="text-muted"> | Styca: </span>
+          <span className="font-semibold text-paid">{totals ? usd(totals.feeCents) : "$0.00"} in fees across every receipt below</span>
+        </p>
+      </section>
+
       {totals && (
-        <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
+        <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">
           {[
             ["Hourly paychecks", totals.paychecks.toLocaleString("en-US")],
             ["Live pay payments", totals.ticks.toLocaleString("en-US")],
             ["Paid to workers", `${usd(totals.paidCents)} · ${ckb(totals.paidCkb, 0)}`],
             ["Fees", usd(totals.feeCents)],
+            ["Outside invoices paid", totals.externalPayouts.toLocaleString("en-US")],
           ].map(([k, v]) => (
             <div key={k} className="bg-surface p-4">
               <dt className="text-sm text-muted">{k}</dt>
@@ -66,10 +100,10 @@ export function Proof() {
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Filter payments" className="flex flex-wrap gap-1">
-          {(["all", "hour", "tick", "refill"] as Filter[]).map((f) => (
+          {(["all", "hour", "tick", "refill", "external"] as Filter[]).map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
               className={`btn btn-sm ${filter === f ? "btn-primary" : "btn-ghost"}`}>
-              {f === "all" ? "All" : f === "hour" ? "Paychecks" : f === "tick" ? "Live pay" : "Demo refills"}
+              {f === "all" ? "All" : f === "hour" ? "Paychecks" : f === "tick" ? "Live pay" : f === "refill" ? "Demo refills" : "Outside invoices"}
             </button>
           ))}
         </div>
@@ -91,7 +125,7 @@ export function Proof() {
               <li key={r.key} className="panel p-4">
                 <div className="flex justify-between gap-3">
                   <div>
-                    <p className="font-semibold">{LABEL[r.kind]}{r.kind !== "refill" ? `, hour ${r.hour}` : ""}{r.kind === "tick" ? ` step ${r.tick}` : ""}</p>
+                    <p className="font-semibold">{what(r)}</p>
                     <p className="text-sm text-muted">{dateTime(r.paidAt)} · {r.shiftId}</p>
                   </div>
                   <div className="num text-right">
@@ -123,7 +157,7 @@ export function Proof() {
                   <tr key={r.key} className="border-t border-line align-top">
                     <td className="whitespace-nowrap px-3 py-2">{dateTime(r.paidAt)}</td>
                     <td className="whitespace-nowrap px-3 py-2">{r.shiftId}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{LABEL[r.kind]}{r.kind !== "refill" ? ` · h${r.hour}` : ""}{r.kind === "tick" ? `.${r.tick}` : ""}{r.recovered ? " · after restart" : ""}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{what(r, true)}{r.recovered ? " · after restart" : ""}</td>
                     <td className="whitespace-nowrap px-3 py-2">{ckb(r.amountCkb)}</td>
                     <td className="px-3 py-2">{usd(r.amountCents)}</td>
                     <td className="px-3 py-2 font-semibold text-paid">{r.feeShannons === 0 ? "$0.00" : `${r.feeShannons} sh`}</td>
@@ -142,6 +176,10 @@ export function Proof() {
         </>
       )}
       <p className="mt-6 text-sm text-muted">
+        Outside invoices are Fiber testnet invoices a visitor pasted into the live demo. Our employer node paid them for real. The CSV has
+        columns for shop accounting: timestamp, shift, worker, hour, kind, gross, fee, net, CKB amount, settle time, payment hash and channel.
+      </p>
+      <p className="mt-3 text-sm text-muted">
         Demo refills are the worker node sending demo pay back to the employer node after a shift, so the test channel can keep running. They
         are real payments too, and they are not counted as paychecks.
       </p>

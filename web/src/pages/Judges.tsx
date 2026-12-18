@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, hasToken } from "../api";
 import type { Shift } from "../api";
 import { useFrame, useShift, useStatus, useTitle } from "../hooks";
 import { Alert, Bolt, Check, PauseIcon, PlayIcon, Power, StopIcon } from "../icons";
 import { ckb, ms, seconds, shortHash, time, usd } from "../format";
 import { ChannelFacts, CopyHash, HourReceipt, StatusBadge, groupHours, liveWorked } from "../components/ShiftParts";
 import { ProofLine } from "../components/ProofLine";
+import { PayInvoice } from "../components/PayInvoice";
 import { Link } from "../router";
 
 const STORE_KEY = "styca-judges-shift";
@@ -23,7 +24,7 @@ function readStoredShift(): string | null {
 export function Judges() {
   useTitle(
     "Live paycheck demo: real Fiber payments, no sign-up | Styca",
-    "Start a demo shift and watch Maya get paid for real over Fiber Network on CKB testnet, the moment each 10 second demo hour ends.",
+    "Start a demo shift and watch Maya get paid for real over Fiber Network on CKB testnet, the moment each 8 second demo hour ends.",
   );
   const { status } = useStatus(3000);
   const [shiftId, setShiftId] = useState<string | null>(readStoredShift);
@@ -65,7 +66,7 @@ export function Judges() {
   };
 
   const rate = status?.rates;
-  const hourSec = (rate?.judges.hourMs ?? 10000) / 1000;
+  const hourSec = (rate?.judges.hourMs ?? 8000) / 1000;
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 sm:pt-12">
@@ -113,6 +114,8 @@ export function Judges() {
           )}
         </>
       )}
+
+      <PayInvoice employerPubkey={status?.nodes.employer.pubkey ?? null} />
 
       <section className="mt-14" aria-labelledby="proof-h">
         <h2 id="proof-h" className="text-2xl">Every payment so far</h2>
@@ -176,6 +179,7 @@ function ShiftView({
   const paidRows = shift.payouts.filter((p) => p.status === "paid" && p.kind !== "refill");
   const last = paidRows.sort((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0))[0];
   const running = shift.status === "running";
+  const mine = hasToken(shift.id);
 
   return (
     <div className="mt-8 grid gap-5 lg:grid-cols-2">
@@ -211,23 +215,28 @@ function ShiftView({
         {!shift.closed && (
           <div className="mt-5 grid grid-cols-2 gap-2">
             {shift.status === "paused" ? (
-              <button type="button" className="btn btn-ghost" onClick={() => act("resume")} disabled={busy}><PlayIcon size={18} /> Resume</button>
+              <button type="button" className="btn btn-ghost" onClick={() => act("resume")} disabled={busy || !mine}><PlayIcon size={18} /> Resume</button>
             ) : (
-              <button type="button" className="btn btn-ghost" onClick={() => act("pause")} disabled={busy || !running}><PauseIcon size={18} /> Pause</button>
+              <button type="button" className="btn btn-ghost" onClick={() => act("pause")} disabled={busy || !running || !mine}><PauseIcon size={18} /> Pause</button>
             )}
-            <button type="button" className="btn btn-danger" onClick={() => act("stop")} disabled={busy || ended}><StopIcon size={18} /> Stop shift</button>
+            <button type="button" className="btn btn-danger" onClick={() => act("stop")} disabled={busy || ended || !mine}><StopIcon size={18} /> Stop shift</button>
             {shift.employerOnline ? (
-              <button type="button" className="btn btn-danger col-span-2" onClick={() => act("employer-off")} disabled={busy}>
+              <button type="button" className="btn btn-danger col-span-2" onClick={() => act("employer-off")} disabled={busy || ended || !mine}>
                 <Power size={18} /> Switch off employer server
               </button>
             ) : (
-              <button type="button" className="btn btn-primary col-span-2" onClick={() => act("employer-on")} disabled={busy}>
+              <button type="button" className="btn btn-primary col-span-2" onClick={() => act("employer-on")} disabled={busy || !mine}>
                 <Power size={18} /> Restart employer server
               </button>
             )}
           </div>
         )}
 
+        {!mine && !shift.closed && (
+          <p role="status" className="mt-4 rounded-lg bg-wash p-3 text-sm">
+            You are watching a shift that another visitor started. Only the visitor who started a shift can pause, stop or switch off its server.
+          </p>
+        )}
         {!shift.employerOnline && !shift.closed && (
           <div role="status" className="mt-4 rounded-lg bg-stopped-wash p-4 text-[0.975rem]">
             <p className="flex items-center gap-2 font-semibold text-stopped"><Power size={18} /> Employer server is off</p>

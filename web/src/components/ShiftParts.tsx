@@ -41,6 +41,8 @@ export interface HourGroup {
   done: boolean;
   partialMs: number;
   inFlight: boolean;
+  balanceBeforeCkb: number | null;
+  balanceAfterCkb: number | null;
 }
 
 export function groupHours(shift: Shift): HourGroup[] {
@@ -60,6 +62,9 @@ export function groupHours(shift: Shift): HourGroup[] {
       done: closing?.status === "paid",
       partialMs: closing?.partialMs ?? 0,
       inFlight: rows.some((p) => p.status !== "paid" && p.status !== "failed"),
+      // the first payment of the hour was sent from this balance, the closing one left it at this level
+      balanceBeforeCkb: [...paid].sort((a, b) => (a.paidAt ?? 0) - (b.paidAt ?? 0))[0]?.workerBalanceBeforeCkb ?? null,
+      balanceAfterCkb: closing?.workerBalanceAfterCkb ?? null,
     });
   }
   return out;
@@ -92,6 +97,19 @@ export function shareUrl(shift: Shift, g: HourGroup): string {
     `Maya just got paid ${usd(g.paidCents)} for hour ${g.hour}, ${speed}. Fee: $0.00.\n` +
     `A real Fiber Network payment on CKB testnet. Receipt ${shortHash(g.closing?.paymentHash, 6)}\n`;
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(origin + "/proof")}`;
+}
+
+/** One line: what an early-pay app charges for the same money, next to Styca's $0.00. */
+export function FeeCompare({ cents }: { cents: number }) {
+  return (
+    <p className="num mt-3 rounded-md bg-wash px-3 py-2 text-sm" aria-label="Fee comparison">
+      <span className="text-muted">Early-pay app: </span>
+      <span className="font-semibold text-stopped">$1.50 to $9.74 fee</span>
+      <span className="text-muted"> | Styca: </span>
+      <span className="font-semibold text-paid">$0.00 fee</span>
+      <span className="text-muted"> (worker keeps the full {usd(cents)})</span>
+    </p>
+  );
 }
 
 export function HourReceipt({ shift, g, compact = false }: { shift: Shift; g: HourGroup; compact?: boolean }) {
@@ -145,6 +163,16 @@ export function HourReceipt({ shift, g, compact = false }: { shift: Shift; g: Ho
           </>
         )}
       </dl>
+      <FeeCompare cents={g.paidCents} />
+      {g.balanceBeforeCkb !== null && g.balanceAfterCkb !== null && (
+        <p className="num mt-2 text-sm">
+          <span className="text-muted">Maya's channel balance: </span>
+          <span className="font-semibold">{ckb(g.balanceBeforeCkb)}</span>
+          <span className="text-muted"> before, </span>
+          <span className="font-semibold">{ckb(g.balanceAfterCkb)}</span>
+          <span className="text-muted"> after</span>
+        </p>
+      )}
       {c?.paymentHash && (
         <div className="mt-3 flex items-center gap-1 border-t border-dashed border-line pt-2">
           <p className="min-w-0 flex-1">

@@ -69,9 +69,10 @@ const REAL = [
   "Worker balance changes, read from the nodes' channel state",
   "Switch off and restart recovery, with exactly-once payout",
   "Demo refills from the worker node back to the employer node",
+  "Outside invoices: the employer node pays a Fiber testnet invoice you make, within small caps",
 ];
 const SIMPLIFIED = [
-  "A demo hour lasts 10 seconds (/judges) or 30 seconds (/try), not 60 minutes",
+  "A demo hour lasts 8 seconds (/judges) or 30 seconds (/try), not 60 minutes",
   "Dollar amounts use a fixed demo rate (1 CKB = $0.10). Settlement is in testnet CKB",
   "Employer and worker are seeded (Maya's Cafe and Maya). No onboarding flow",
   "Time tracking: the hour is counted by our server clock, not a time clock or POS",
@@ -96,7 +97,7 @@ export function Docs() {
             ["honesty", "What is real, what is simplified"],
             ["claims", "What we do not claim"],
             ["market", "Market notes"],
-            ["roadmap", "Roadmap"],
+            ["roadmap", "Pilot roadmap"],
           ].map(([id, t]) => (
             <li key={id}><a href={`#${id}`} className="inline-flex min-h-11 items-center">{t}</a></li>
           ))}
@@ -217,25 +218,79 @@ export function Docs() {
 
         <section id="market" className="scroll-mt-24">
           <h2>Market notes</h2>
+
+          <h3>Who it is for</h3>
           <p>
-            New York's Attorney General sued DailyPay and MoneyLion on 14 Apr 2025, saying their early-pay fees amount to rates "frequently up to
-            750 percent" a year (
-            <a href="https://ag.ny.gov/press-release/2025/attorney-general-james-sues-payday-lending-companies-exploiting-workers-illegal" rel="noopener">press release</a>
-            ). A South Carolina state report (31 Mar 2026) found fees on 79% of early-pay transfers, from $1.50 to $9.74 each.
+            Small retail and hospitality shops and local staffing agencies with 10 to 150 hourly staff, and the hourly workers they pay. These
+            employers run payroll weekly or every two weeks. Their staff are the people most likely to pay a fee to get their own pay early.
           </p>
-          <p className="rounded-lg border border-dashed border-line p-4 text-muted">Founder's market research goes here.</p>
+
+          <h3>The problem, with sources</h3>
+          <ul className="ml-5 list-disc">
+            <li>
+              The South Carolina Department of Consumer Affairs{" "}
+              <a href="https://consumer.sc.gov/sites/consumer/files/Documents/Reports/2025%20EWA%20Report%20Draft%20FINAL.pdf" rel="noopener">
+                2025 Earned Wage Access Data Report
+              </a>{" "}
+              (31 Mar 2026) found that consumers paid fees or tips in 79% of early-pay transfers, and that fees ranged from $1.50 to $9.74 per
+              transaction.
+            </li>
+            <li>
+              On 14 Apr 2025 the New York Attorney General{" "}
+              <a href="https://ag.ny.gov/press-release/2025/attorney-general-james-sues-payday-lending-companies-exploiting-workers-illegal" rel="noopener">
+                sued DailyPay and MoneyLion
+              </a>
+              , saying their fees amount to annual interest rates "frequently up to 750 percent".
+            </li>
+          </ul>
+
+          <h3>Pricing and unit economics</h3>
+          <p>This is a plan, not a measured result. Nobody pays Styca today.</p>
+          <ul className="ml-5 list-disc">
+            <li>Workers pay $0.00. No fee to be paid, no fee to see receipts.</li>
+            <li>Employers pay a flat monthly fee: $49 a month for up to 25 staff, $149 a month for up to 150 staff.</li>
+            <li>
+              In arithmetic terms that is at most about $1.96 per worker per month on the small plan and at most about $0.99 on the large plan.
+              For comparison, one early-pay transfer a week at $1.50 to $9.74 costs a worker $6 to $39 a month.
+            </li>
+            <li>The employer funds a weekly payroll float once, on chain, into its Fiber channel. That float is the money that pays the week's hours.</li>
+          </ul>
+
+          <h3>Why Fiber makes hourly pay workable</h3>
+          <p>
+            Paying every hour means many small payments. An on-chain transfer for each one pays a network fee and waits for a block every time. Card
+            rails charge a percentage plus a fixed fee per payment (rates vary, and we have not benchmarked any provider), which is a poor fit
+            for an $18 payment made every hour. In our measured runs a Fiber payment settles in about 64 ms from send to success and carries a
+            fee of 0 shannons, because the two nodes share a channel. The channel is opened on chain once, and every hour after that is off chain.
+          </p>
+
+          <h3>Where we are, honestly</h3>
+          <p>
+            There is no signed pilot customer yet. There is no paying customer and no waitlist to show. What exists is this working demo of the
+            payment engine on testnet, with the receipts on <Link to="/proof">/proof</Link>.
+          </p>
         </section>
 
         <section id="roadmap" className="scroll-mt-24">
-          <h2>Roadmap</h2>
+          <h2>Pilot roadmap</h2>
           <ol className="ml-5 list-decimal">
-            <li>Real time tracking: clock in and out from a POS or a shift app, instead of the server clock.</li>
-            <li>Workers bring their own Fiber wallet or node, so the worker side is fully theirs.</li>
-            <li>Stablecoin pay (RUSD over Fiber) so amounts are in dollars, not CKB.</li>
-            <li>Employer onboarding with a funded channel per location, and float alerts before it runs low.</li>
-            <li>Agency mode: one staffing agency paying many workers across many client sites.</li>
-            <li>Cash out paths with partners, and payroll and tax reporting exports.</li>
+            <li>
+              <strong>Stablecoin settlement.</strong> Settle channel payments in a stablecoin on Fiber (USDI or RUSD) so workers take zero CKB
+              price risk and an hour of $18.00 pay is $18.00 when it lands.
+            </li>
+            <li>
+              <strong>Worker-owned wallet.</strong> Workers hold their own keys in a mobile wallet (JoyID) and receive through a Fiber hosted
+              liquidity service provider, so Styca never holds worker keys.
+            </li>
+            <li>
+              <strong>Clock-in and cash out.</strong> A clock-in webhook from a point-of-sale or shift app (Square, Toast or Homebase) replaces
+              the demo clock, plus a local fiat off-ramp partner so workers can move pay to a bank.
+            </li>
           </ol>
+          <p>
+            After those three, the next steps are float alerts before a channel runs low, one agency paying many workers across client sites, and
+            payroll and tax report exports.
+          </p>
         </section>
       </div>
     </div>
