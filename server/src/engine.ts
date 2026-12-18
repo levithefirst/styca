@@ -610,7 +610,7 @@ export class Engine {
         });
         // worker side check, outside the timing
         void this.confirmOnPayee(key, payee, hash);
-        void this.refreshNodes();
+        void this.freshChannel();
         return;
       }
       if (p.status === "Failed") {
