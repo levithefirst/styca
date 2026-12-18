@@ -237,6 +237,8 @@ export function createServer(engine: Engine, cfg: Config) {
       "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
     );
     try {
+      if (p === "/livez") return send(res, 200, { ok: true });
+
       if (p === "/healthz") {
         const ok = engine.nodesUp.employer && engine.nodesUp.worker && engine.channel.ok;
         return send(res, ok ? 200 : 503, {
