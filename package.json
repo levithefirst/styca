@@ -1,0 +1,43 @@
+{
+  "name": "styca",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Get paid for every hour you work, the moment the hour ends. No fees. Hourly pay over Fiber Network on CKB testnet.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "dev:server": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/src/main.ts",
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "vite build --config web/vite.config.ts",
+    "build:server": "tsc -p server/tsconfig.json",
+    "start": "node --max-old-space-size=128 --disable-warning=ExperimentalWarning dist/server/main.js",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:fiber": "vitest run --config vitest.fiber.config.ts",
+    "test:e2e": "playwright test --trace off",
+    "fiber:setup": "bash scripts/fiber/setup-local.sh",
+    "fiber:start": "bash scripts/fiber/start-local.sh",
+    "fiber:stop": "bash scripts/fiber/stop-local.sh",
+    "check:copy": "node scripts/check-copy.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
