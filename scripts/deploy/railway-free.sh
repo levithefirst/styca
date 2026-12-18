@@ -22,9 +22,12 @@ if [ "${1:-}" = "redeploy" ]; then
   exit 0
 fi
 
+# The workspace id is verified by Railway itself: init fails if it is not a workspace of the logged in account.
 rw init --name styca --workspace "$WORKSPACE_ID"
 rw add --service "$SERVICE"
-rw volume add --service "$SERVICE" --mount-path /data
+# `railway volume add` has no --service flag; it works on the linked service.
+rw service link "$SERVICE" || true
+rw volume add --mount-path /data
 # Secrets are made here and only stored in Railway. They are never printed or committed.
 rw variable set --service "$SERVICE" --skip-deploys \
   "FIBER_SECRET_KEY_PASSWORD=$(openssl rand -hex 24)" \
@@ -34,7 +37,16 @@ rw variable set --service "$SERVICE" --skip-deploys \
   STYCA_CHANNEL_FUNDING_CKB=3000 \
   PORT=8080 >/dev/null
 rw up --service "$SERVICE" --detach
-rw domain --service "$SERVICE" --port 8080
+domain_out="$(rw domain --service "$SERVICE" --port 8080)"
+echo "$domain_out"
+DOMAIN_URL="$(echo "$domain_out" | grep -oE 'https://[A-Za-z0-9.-]+' | head -1 || true)"
+if [ -n "$DOMAIN_URL" ]; then
+  # set after the domain exists; used for sitemap.xml and robots.txt
+  rw variable set --service "$SERVICE" "PUBLIC_URL=$DOMAIN_URL" >/dev/null
+  echo "PUBLIC_URL set to $DOMAIN_URL"
+else
+  echo "Could not read the domain from the output. Set it by hand:"
+  echo "  HOME=$RW_HOME railway variable set --service $SERVICE PUBLIC_URL=https://<domain>"
+fi
 echo "Deployed. First boot funds both nodes from the testnet faucet and opens the channel (about 4 minutes)."
-echo "Watch: curl https://<domain>/healthz until ok is true. Then set PUBLIC_URL to the domain:"
-echo "  HOME=$RW_HOME railway variable set --service $SERVICE PUBLIC_URL=https://<domain>"
+echo "Watch: curl <domain>/healthz until ok is true."
