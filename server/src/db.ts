@@ -28,6 +28,7 @@ export interface ShiftRow {
   worked_at_end: number | null;
   employer_online: number;
   employer_off_at: number | null;
+  employer_on_at: number | null;
   closed: number;
   note: string | null;
   channel_id: string | null;
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS shifts (
   worked_at_end INTEGER,
   employer_online INTEGER NOT NULL DEFAULT 1,
   employer_off_at INTEGER,
+  employer_on_at INTEGER,
   closed INTEGER NOT NULL DEFAULT 0,
   note TEXT,
   channel_id TEXT,
@@ -143,6 +145,8 @@ export class Ledger {
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 3000;");
     this.db.exec(SCHEMA);
+    const cols = (this.db.prepare("PRAGMA table_info(shifts)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("employer_on_at")) this.db.exec("ALTER TABLE shifts ADD COLUMN employer_on_at INTEGER");
   }
 
   close() {
@@ -156,10 +160,10 @@ export class Ledger {
       .prepare(
         `INSERT INTO shifts (id, namespace, mode, employer, worker, hour_ms, tick_ms, hours, hour_pay, rate_cents,
           cents_per_ckb, status, started_at, paused_at, paused_total, ended_at, worked_at_end, employer_online,
-          employer_off_at, closed, note, channel_id, client)
+          employer_off_at, employer_on_at, closed, note, channel_id, client)
          VALUES ($id, $namespace, $mode, $employer, $worker, $hour_ms, $tick_ms, $hours, $hour_pay, $rate_cents,
           $cents_per_ckb, $status, $started_at, $paused_at, $paused_total, $ended_at, $worked_at_end, $employer_online,
-          $employer_off_at, $closed, $note, $channel_id, $client)`,
+          $employer_off_at, $employer_on_at, $closed, $note, $channel_id, $client)`,
       )
       .run(s as unknown as Params);
   }

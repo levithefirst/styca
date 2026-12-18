@@ -268,6 +268,7 @@ export class Engine {
       worked_at_end: null,
       employer_online: 1,
       employer_off_at: null,
+      employer_on_at: null,
       closed: 0,
       note: null,
       channel_id: this.channel.channelId,
@@ -319,10 +320,10 @@ export class Engine {
     const s = this.mustShift(id);
     const now = this.now();
     if (online && !s.employer_online) {
-      this.ledger.updateShift(id, { employer_online: 1, employer_off_at: null });
+      this.ledger.updateShift(id, { employer_online: 1, employer_on_at: now });
       this.ledger.addEvent(id, "employer_on", "Employer server is back. Any finished hour it missed is paid now, once.", now);
     } else if (!online && s.employer_online) {
-      this.ledger.updateShift(id, { employer_online: 0, employer_off_at: now });
+      this.ledger.updateShift(id, { employer_online: 0, employer_off_at: now, employer_on_at: null });
       this.ledger.addEvent(
         id,
         "employer_off",
@@ -466,10 +467,16 @@ export class Engine {
       due_at: Math.round(p.due),
       created_at: now,
       channel_id: this.channel.channelId,
-      recovered: now - p.due > 2000 ? 1 : 0,
+      recovered: this.missedHour(s, p.due, now) ? 1 : 0,
     });
     const row = this.ledger.getPayout(key);
     if (created && row) this.launch(s, row);
+  }
+
+  /** True if this payment came due while the employer server was off, or long before a restart picked it up. */
+  private missedHour(s: ShiftRow, due: number, now: number): boolean {
+    if (s.employer_off_at !== null && due >= s.employer_off_at && due <= (s.employer_on_at ?? now)) return true;
+    return now - due > 2000;
   }
 
   private floatLow(s: ShiftRow, needed: number) {
