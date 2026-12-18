@@ -1,7 +1,7 @@
 # Styca
 Get paid for every hour you work, the moment the hour ends. No fees.
 Try it in 60 seconds, no sign-up: https://styca-production.up.railway.app/judges
-Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 64 ms to settle, about 104 ms from the end of the hour to paid, $0.00 in fees).
+Live proof: every paycheck the production deployment has paid is listed at https://styca-production.up.railway.app/proof (measured: about 65 ms from send to settle, about 100 ms from hour end to paid, $0.00 in fees; the live medians are on /proof).
 Why: early-pay apps charge $1.50 to $9.74 per transfer (South Carolina report, 2026).
 How: each finished hour is paid over Fiber Network on CKB testnet, settling in about 0.1 seconds (measured) for almost nothing.
 If the employer's system goes down, every finished hour is already paid.
@@ -26,7 +26,7 @@ Styca pays each hour the moment it ends, with a $0.00 fee and a receipt. During 
 
 Paying every hour only works if each payment is instant and costs nothing. A bank transfer takes days. An on-chain transaction for every hour costs a fee each time and waits for a block. With Fiber Network, the shop and the worker open one channel on CKB, once. After that each hourly payment settles between their two Fiber nodes off chain, in well under a second, and between two directly connected nodes the fee is zero. The chain is touched again only when the channel closes.
 
-Measured in the production image (both nodes on one machine): median 64 ms from `send_payment` to `Success`, median 0.11 s from the end of an hour to the money being in the worker node's balance, fee 0 shannons on every payment.
+Measured with both nodes on one machine: about 65 ms from `send_payment` to `Success` and about 100 ms from the end of an hour to the money being in the worker node's balance, fee 0 shannons on every payment. The live medians are computed from the payment log on [/proof](https://styca-production.up.railway.app/proof).
 
 ## Screenshots
 
@@ -47,7 +47,7 @@ All taken from a real shift on the production Docker image. Every amount and has
 
 | Page | What a judge does |
 | --- | --- |
-| `/judges` | Tap "Watch a live paycheck". A 3 hour shift starts where one demo hour is 8 seconds (the first live step lands after about 1 second and the hour 1 receipt after about 8.3 seconds). You run the employer pane (Pause, Resume, Stop, Switch off employer server, Restart). The worker pane shows pay rising each second and a receipt for each finished hour: amount, fee $0.00, time from end of hour to paid, payment hash, Share on X. Each receipt also shows the worker's channel balance before and after the hour and an early-pay fee comparison. Also shows the channel id, the funding tx (linked to the CKB testnet explorer) and both node balances. A collapsible "Pay your own Fiber testnet invoice" panel lets you paste an invoice from your own node (up to 5 CKB) and have our employer node pay it for real, which answers "both nodes are yours". |
+| `/judges` | Tap "Watch a live paycheck". A 3 hour shift starts where one demo hour is 8 seconds (the first live step lands after about 1 second and the hour 1 receipt after about 8.3 seconds). You run the employer pane (Pause, Resume, Stop, Switch off employer server, Restart). The worker pane shows pay rising each second and a receipt for each finished hour: amount, fee $0.00, time from end of hour to paid, payment hash, Share on X. Each receipt also shows the worker's channel balance before and after the hour and an early-pay fee comparison. Also shows the channel id, the funding tx (linked to the CKB testnet explorer) and both node balances. A collapsible panel, "For developers running a Fiber testnet node: pay an outside invoice", lets you paste an invoice from your own node (up to 5 CKB) and have our employer node pay it for real, which answers "both nodes are yours". The hosted demo runs one private testnet channel to the worker node, so an outside invoice needs a channel route to the employer node; otherwise you get an honest no-path error (open a second channel on your own deployment with `/api/operator/open-channel`). |
 | `/try` | "You are Maya." The worker's view of a shift with 30 second hours. |
 | `/proof` | Every payment the app ever made, newest first, with the channel id and a linked funding transaction at the top, totals, and CSV and JSON export. The CSV has shop accounting columns: `timestamp_utc, shift_id, worker_name, hour_number, kind, gross_demo_usd, fee_usd, net_demo_usd, amount_ckb, settle_ms, payment_hash, channel_id`. |
 | `/docs` | How it works, how Fiber is used, architecture, real vs simplified, what we do not claim, sourced market notes and pricing, pilot roadmap. |
@@ -109,7 +109,7 @@ Latest run: 20 unit tests, 5 real Fiber tests and 56 Playwright checks (28 at 39
 
 ## Deploy
 
-One Railway service runs the supervisor, both fnn nodes and the server, with a 0.5 GB volume at `/data`. See [docs/deploy.md](docs/deploy.md). Measured on the production image with a 512 MB cap: 98 to 132 MiB for the whole container with two shifts running, 151 MB on the volume after boot and a shift.
+One Railway service runs the supervisor, both fnn nodes and the server, with a 0.5 GB volume at `/data`. See [docs/deploy.md](docs/deploy.md). Measured on the production image with a 512 MB cap: 98 to 132 MiB for the whole container with up to four shifts running, 151 MB on the volume after boot and a shift.
 
 ## What is real and what is simplified
 

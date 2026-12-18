@@ -73,7 +73,9 @@ test("the outside invoice panel is collapsed under the demo and gives honest err
   await expect(panel).not.toHaveAttribute("open", "");
   // the one tap demo stays above the fold
   await expect(page.getByRole("button", { name: "Watch a live paycheck" })).toBeInViewport();
+  await expect(panel.locator("summary")).toHaveText("For developers running a Fiber testnet node: pay an outside invoice");
   await panel.locator("summary").click();
+  await expect(panel.getByText(/one private testnet channel to the worker node/)).toBeVisible();
   await page.getByLabel("Fiber testnet invoice").fill("fibt" + "q".repeat(60));
   await page.getByRole("button", { name: "Pay this invoice" }).click();
   await expect(page.getByRole("alert").filter({ hasText: /Fiber node could not read that invoice/ })).toBeVisible({ timeout: 10_000 });
@@ -88,4 +90,21 @@ test("proof shows the channel, a linked funding transaction and payroll ready CS
   expect(csv.split("\n")[0]).toBe(
     "timestamp_utc,shift_id,worker_name,hour_number,kind,gross_demo_usd,fee_usd,net_demo_usd,amount_ckb,settle_ms,payment_hash,channel_id",
   );
+});
+
+test("the docs savings calculator gives the default figure, updates, and does not overflow", async ({ page }) => {
+  await page.goto("/docs");
+  const saved = page.getByTestId("calc-saved");
+  await saved.scrollIntoViewIfNeeded();
+  await expect(saved).toHaveText("$33,196.80");
+  await expect(page.getByTestId("calc-plan")).toHaveText("$1,788.00");
+  await page.getByLabel("Hourly workers").fill("20");
+  await expect(saved).toHaveText("$16,598.40");
+  await expect(page.getByTestId("calc-plan")).toHaveText("$588.00");
+  await page.getByLabel("Hourly workers").fill("200");
+  await expect(page.getByTestId("calc-plan")).toHaveText("Custom, not set");
+  await page.getByLabel("Hourly workers").fill("");
+  await expect(saved).toHaveText("$0.00");
+  const { sw, vw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, vw: window.innerWidth }));
+  expect(sw).toBeLessThanOrEqual(vw);
 });

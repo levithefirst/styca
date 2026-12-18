@@ -1,5 +1,6 @@
 import { useTitle } from "../hooks";
 import { Link } from "../router";
+import { SavingsCalculator } from "../components/SavingsCalculator";
 
 function Architecture() {
   return (
@@ -149,8 +150,8 @@ export function Docs() {
           </p>
           <h3>Measured</h3>
           <p>
-            With both nodes on one machine, payments settle in about 60 ms from <code>send_payment</code> to <code>Success</code>, and an hour is
-            paid about 0.1 s after it ends. The live numbers are on the home page and on /proof, computed from the payment log.
+            With both nodes on one machine, payments settle in about 65 ms from <code>send_payment</code> to <code>Success</code>, and an hour is
+            paid about 100 ms after it ends. The live medians are on the home page and on <Link to="/proof">/proof</Link>, computed from the payment log.
           </p>
         </section>
 
@@ -225,6 +226,16 @@ export function Docs() {
             employers run payroll weekly or every two weeks. Their staff are the people most likely to pay a fee to get their own pay early.
           </p>
 
+          <h3>Market size</h3>
+          <p>
+            In 2024, 80.3 million workers age 16 and older in the United States were paid hourly rates, 55.6 percent of all wage and salary
+            workers (U.S. Bureau of Labor Statistics,{" "}
+            <a href="https://www.bls.gov/opub/reports/minimum-wage/2024/home.htm" rel="noopener">
+              Characteristics of minimum wage workers, 2024
+            </a>
+            ). That is the pool of people who could be paid by the hour. It is not a forecast of how many Styca will reach.
+          </p>
+
           <h3>The problem, with sources</h3>
           <ul className="ml-5 list-disc">
             <li>
@@ -260,9 +271,31 @@ export function Docs() {
           <p>
             Paying every hour means many small payments. An on-chain transfer for each one pays a network fee and waits for a block every time. Card
             rails charge a percentage plus a fixed fee per payment (rates vary, and we have not benchmarked any provider), which is a poor fit
-            for an $18 payment made every hour. In our measured runs a Fiber payment settles in about 64 ms from send to success and carries a
+            for an $18 payment made every hour. In our measured runs a Fiber payment settles in about 65 ms from send to success and carries a
             fee of 0 shannons, because the two nodes share a channel. The channel is opened on chain once, and every hour after that is off chain.
           </p>
+
+          <h3>Employer savings calculator</h3>
+          <SavingsCalculator />
+
+          <h3>How a worker cashes out</h3>
+          <p>
+            The path we are building toward: a Fiber channel carries a dollar stablecoin on CKB (USDI or RUSD) to a JoyID passkey wallet, which
+            needs no seed phrase, and then a regulated local off-ramp moves it to a bank account or a spend. Today's hackathon build is not that.
+            It settles testnet CKB on a hosted worker node, and nothing in it reaches a bank.
+          </p>
+
+          <h3>First pilot target and onboarding</h3>
+          <p>
+            The first pilot target is independent multi-shift warehouses, staffing agencies and quick-service restaurants with 15 to 80 hourly
+            staff. We picture a 15-minute onboarding:
+          </p>
+          <ol className="ml-5 list-decimal">
+            <li>Fund one Fiber channel float.</li>
+            <li>Upload an hourly roster CSV.</li>
+            <li>Export the 12-column payroll CSV at the end of the week.</li>
+          </ol>
+          <p>We have not run that onboarding with a real employer yet.</p>
 
           <h3>Where we are, honestly</h3>
           <p>

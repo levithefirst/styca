@@ -7,7 +7,7 @@ import { CopyHash } from "./ShiftParts";
 import { Link } from "../router";
 
 /**
- * "Pay your own Fiber testnet invoice": answers the "both nodes are yours" question.
+ * Outside-invoice panel for developers running a Fiber testnet node: answers the "both nodes are yours" question.
  * The employer node pays an invoice a visitor made, for real, or says exactly why not.
  */
 export function PayInvoice({ employerPubkey }: { employerPubkey: string | null }) {
@@ -34,17 +34,21 @@ export function PayInvoice({ employerPubkey }: { employerPubkey: string | null }
   return (
     <details className="panel mt-10 p-5 sm:p-6" id="pay-invoice">
       <summary className="flex min-h-11 cursor-pointer items-center text-xl font-semibold">
-        Pay your own Fiber testnet invoice
+        For developers running a Fiber testnet node: pay an outside invoice
       </summary>
       <div className="mt-3 max-w-3xl space-y-3">
         <p>
           Both nodes in the demo are ours, so here is a way to check the payments are real. Make an invoice on your own Fiber testnet node
           (it starts with <span className="hash">fibt</span>, up to 5 CKB) and paste it. Styca's employer node pays it.
         </p>
+        <p>
+          <strong className="font-semibold">Routing note:</strong> this hosted demo runs one private testnet channel, to the worker node, so
+          an outside invoice needs a channel route to this employer node, or you can open a second channel on your own deployment with{" "}
+          <span className="hash">/api/operator/open-channel</span>.
+        </p>
         <p className="text-sm text-muted">
-          Limits: 3 invoices an hour for each visitor, 5 CKB each, 50 CKB a day for everyone. The payment needs a route from our employer
-          node to yours, for example a channel from your node to ours. If there is no route you get that exact error, and nothing is
-          faked.
+          Limits: 3 attempts an hour for each visitor (failed ones count), 5 CKB each, 50 CKB a day for everyone. If there is no route you
+          get that exact error, and nothing is faked.
         </p>
         {employerPubkey && (
           <p className="text-sm">
