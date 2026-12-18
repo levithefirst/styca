@@ -22,7 +22,7 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-const SPA_ROUTES = new Set(["/", "/judges", "/try", "/proof", "/docs"]);
+const SPA_ROUTES = new Set(["/", "/judges", "/try", "/proof", "/docs", "/privacy", "/terms"]);
 
 function send(res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   const data = typeof body === "string" ? body : JSON.stringify(body);
@@ -193,7 +193,7 @@ function csvRow(p: ReturnType<typeof payoutView>): string {
 export function createServer(engine: Engine, cfg: Config) {
   const webRoot = cfg.webDir;
 
-  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): boolean {
+  function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, status = 200): boolean {
     let rel = SPA_ROUTES.has(pathname) || pathname.startsWith("/r/") ? "/index.html" : pathname;
     rel = path.normalize(rel).replace(/^(\.\.[/\\])+/, "");
     const file = path.join(webRoot, rel);
@@ -207,7 +207,7 @@ export function createServer(engine: Engine, cfg: Config) {
     if (!stat.isFile()) return false;
     const ext = path.extname(file);
     const immutable = rel.startsWith("/assets/");
-    res.writeHead(200, {
+    res.writeHead(status, {
       "content-type": MIME[ext] ?? "application/octet-stream",
       "content-length": stat.size,
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
@@ -285,6 +285,28 @@ export function createServer(engine: Engine, cfg: Config) {
         return send(res, 200, { totals: statusView(engine, cfg).proof, payments: rows });
       }
 
+      if (p === "/api/paychecks" && req.method === "GET") {
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 20) || 20, 1), 200);
+        const rows = engine.ledger.paychecks(cfg.namespace, limit).map((r) => ({
+          shiftId: r.shift_id,
+          hour: r.hour,
+          partialMs: r.partial_ms,
+          totalShannons: r.total,
+          totalCkb: shannonsToCkb(r.total),
+          totalCents: shannonsToCents(r.total, cfg.centsPerCkb),
+          feeShannons: r.fees,
+          payments: r.payments,
+          paymentHash: r.payment_hash,
+          paidAt: r.paid_at,
+          hourEndToPaidMs: r.paid_at - r.due_at,
+          settleMs: r.settle_ms,
+          recovered: r.recovered === 1,
+          channelId: r.channel_id,
+          workerInvoice: r.worker_status,
+        }));
+        return send(res, 200, { paychecks: rows });
+      }
+
       if ((p === "/api/proof.csv" || p === "/api/proof.json") && req.method === "GET") {
         const rows = engine.ledger.proof(cfg.namespace, 100_000).map((r) => payoutView(r, cfg.centsPerCkb));
         const stamp = new Date().toISOString().slice(0, 10);
@@ -337,7 +359,18 @@ export function createServer(engine: Engine, cfg: Config) {
       if (p.startsWith("/api/")) return send(res, 404, { error: "not found" });
 
       if ((req.method === "GET" || req.method === "HEAD") && serveStatic(req, res, p)) return;
-      if (req.method === "GET" && serveStatic(req, res, "/index.html")) return;
+      if (p === "/robots.txt" || p === "/sitemap.xml") {
+        const proto = String(req.headers["x-forwarded-proto"] ?? "http").split(",")[0];
+        const base = cfg.publicUrl || `${proto}://${req.headers.host ?? "localhost"}`;
+        if (p === "/robots.txt") return send(res, 200, `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${base}/sitemap.xml\n`);
+        const urls = ["/", "/judges", "/try", "/proof", "/docs", "/privacy", "/terms"]
+          .map((u) => `  <url><loc>${base}${u === "/" ? "/" : u}</loc></url>`)
+          .join("\n");
+        return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`, {
+          "content-type": "application/xml; charset=utf-8",
+        });
+      }
+      if (req.method === "GET" && serveStatic(req, res, "/index.html", 404)) return;
       return send(res, 404, "not found");
     } catch (e) {
       if (e instanceof StartError) return send(res, e.status, { error: e.message });

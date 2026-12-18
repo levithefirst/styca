@@ -251,6 +251,38 @@ export class Ledger {
       .all(namespace, limit, offset) as unknown as PayoutRow[];
   }
 
+  /** One row per paid hour: the closing payment plus the live pay in that hour. */
+  paychecks(namespace: string, limit: number) {
+    return this.db
+      .prepare(
+        `SELECT h.shift_id, h.hour, h.partial_ms, h.payment_hash, h.paid_at, h.due_at, h.settle_ms, h.recovered,
+           h.channel_id, h.worker_status,
+           (SELECT COALESCE(SUM(t.amount),0) FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
+              AND t.kind IN ('hour','tick') AND t.status = 'paid') AS total,
+           (SELECT COALESCE(SUM(t.fee),0) FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
+              AND t.kind IN ('hour','tick') AND t.status = 'paid') AS fees,
+           (SELECT COUNT(*) FROM payouts t WHERE t.shift_id = h.shift_id AND t.hour = h.hour
+              AND t.kind IN ('hour','tick') AND t.status = 'paid') AS payments
+         FROM payouts h WHERE h.namespace = ? AND h.kind = 'hour' AND h.status = 'paid'
+         ORDER BY h.paid_at DESC LIMIT ?`,
+      )
+      .all(namespace, limit) as {
+      shift_id: string;
+      hour: number;
+      partial_ms: number;
+      payment_hash: string;
+      paid_at: number;
+      due_at: number;
+      settle_ms: number | null;
+      recovered: number;
+      channel_id: string | null;
+      worker_status: string | null;
+      total: number;
+      fees: number;
+      payments: number;
+    }[];
+  }
+
   proofTotals(namespace: string) {
     const rows = this.db
       .prepare(
