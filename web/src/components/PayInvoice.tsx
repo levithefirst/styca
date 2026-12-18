@@ -66,14 +66,14 @@ export function PayInvoice({ employerPubkey }: { employerPubkey: string | null }
             spellCheck={false}
             autoComplete="off"
             placeholder="fibt..."
-            className="hash w-full rounded-md border border-line bg-surface p-3 text-ink"
+            className="hash w-full rounded-xl border border-line bg-surface p-3 text-ink"
           />
           <button type="submit" className="btn btn-primary" disabled={busy || text.trim().length < 20}>
             {busy ? "Paying, this can take up to 30 seconds..." : "Pay this invoice"}
           </button>
         </form>
         {error && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-stopped bg-stopped-wash p-4 text-stopped">
+          <div role="alert" className="flex items-start gap-2 rounded-2xl border border-stopped bg-stopped-wash p-4 text-stopped">
             <Alert className="mt-0.5 shrink-0" />
             <p>{error}</p>
           </div>

@@ -75,7 +75,7 @@ export function CopyHash({ hash, label = "Copy payment hash" }: { hash: string; 
   return (
     <button
       type="button"
-      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted hover:text-ink"
+      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted hover:text-ink"
       aria-label={label}
       onClick={() => {
         void navigator.clipboard?.writeText(hash).then(() => {
@@ -102,7 +102,7 @@ export function shareUrl(shift: Shift, g: HourGroup): string {
 /** One line: what an early-pay app charges for the same money, next to Styca's $0.00. */
 export function FeeCompare({ cents }: { cents: number }) {
   return (
-    <p className="num mt-3 rounded-md bg-wash px-3 py-2 text-sm" aria-label="Fee comparison">
+    <p className="num mt-3 rounded-xl bg-wash px-3 py-2 text-sm" aria-label="Fee comparison">
       <span className="text-muted">Early-pay app: </span>
       <span className="font-semibold text-stopped">$1.50 to $9.74 fee</span>
       <span className="text-muted"> | Styca: </span>
@@ -123,13 +123,13 @@ export function HourReceipt({ shift, g, compact = false }: { shift: Shift; g: Ho
           <p className="flex items-center gap-1.5 text-sm font-semibold text-paid">
             <Check size={18} /> Paid
           </p>
-          <h4 className="mt-0.5 font-display text-xl">
+          <h4 className="mt-0.5 text-xl">
             Hour {g.hour}
             {g.partialMs ? <span className="font-sans text-base font-normal text-muted"> (worked {seconds(g.partialMs)} of it)</span> : null}
           </h4>
         </div>
         <div className="text-right">
-          <p className="num font-display text-2xl font-semibold">{usd(g.paidCents)}</p>
+          <p className="num text-2xl font-semibold">{usd(g.paidCents)}</p>
           <p className="num text-sm text-muted">{ckb(g.paidShannons / 1e8)}</p>
         </div>
       </div>

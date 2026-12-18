@@ -85,9 +85,9 @@ const SIMPLIFIED = [
 export function Docs() {
   useTitle("How Styca works: Fiber channels, invoices and receipts | Styca", "How Styca pays every finished hour over Fiber Network on CKB testnet: nodes, channel, invoices, payments, receipts, and what is real versus simplified.");
   return (
-    <div className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-12">
-      <h1 className="text-4xl sm:text-5xl">How Styca works</h1>
-      <nav aria-label="On this page" className="mt-6 rounded-lg bg-wash p-4 text-[0.975rem]">
+    <div className="mx-auto max-w-3xl px-5 pt-12 sm:px-8 sm:pt-20">
+      <h1 className="text-5xl sm:text-6xl">How Styca works</h1>
+      <nav aria-label="On this page" className="mt-8 rounded-2xl bg-wash p-5 text-[0.975rem]">
         <ul className="grid gap-1 sm:grid-cols-2">
           {[
             ["plain", "In plain words"],
@@ -105,7 +105,7 @@ export function Docs() {
         </ul>
       </nav>
 
-      <div className="docs mt-10 space-y-14 text-[1.05rem] leading-relaxed [&_h2]:text-3xl [&_h3]:mt-6 [&_h3]:text-xl [&_p]:mt-3 [&_li]:mt-1">
+      <div className="docs mt-14 space-y-20 text-[1.05rem] leading-relaxed [&_h2]:text-4xl [&_h3]:mt-8 [&_h3]:text-xl [&_p]:mt-3 [&_li]:mt-1">
         <section id="plain" className="scroll-mt-24">
           <h2>In plain words</h2>
           <p>
@@ -194,11 +194,11 @@ export function Docs() {
         <section id="honesty" className="scroll-mt-24">
           <h2>What is real, what is simplified</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border-2 border-paid p-4">
+            <div className="rounded-2xl border-2 border-paid p-4">
               <h3 className="!mt-0 text-paid">Real</h3>
               <ul className="ml-5 list-disc">{REAL.map((r) => <li key={r}>{r}</li>)}</ul>
             </div>
-            <div className="rounded-lg border border-line p-4">
+            <div className="rounded-2xl border border-line p-4">
               <h3 className="!mt-0">Simplified or out of scope</h3>
               <ul className="ml-5 list-disc">{SIMPLIFIED.map((r) => <li key={r}>{r}</li>)}</ul>
             </div>

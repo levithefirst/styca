@@ -48,15 +48,15 @@ export function Proof() {
   const shown = rows?.filter((r) => filter === "all" || r.kind === filter) ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 sm:pt-12">
-      <h1 className="text-4xl sm:text-5xl">Every receipt</h1>
-      <p className="mt-3 max-w-2xl text-lg text-muted">
+    <div className="mx-auto max-w-[1200px] px-5 pt-12 sm:px-8 sm:pt-20">
+      <h1 className="text-5xl sm:text-6xl">Every receipt</h1>
+      <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted sm:text-xl">
         Every payment Styca has made, newest first. Each one is a real Fiber Network payment on CKB testnet between our own two nodes. Test
         runs are kept out of this list.
       </p>
-      <div className="mt-5"><ProofLine /></div>
+      <div className="mt-6 max-w-3xl"><ProofLine /></div>
 
-      <section className="panel mt-6 p-5" aria-labelledby="chan-h">
+      <section className="panel mt-10 p-6 sm:p-7" aria-labelledby="chan-h">
         <h2 id="chan-h" className="text-xl">The payment channel behind these receipts</h2>
         <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted">Channel ID</dt>
@@ -73,7 +73,7 @@ export function Proof() {
             )}
           </dd>
         </dl>
-        <p className="num mt-4 rounded-md bg-wash px-3 py-2 text-sm">
+        <p className="num mt-5 rounded-xl bg-wash px-4 py-3 text-sm">
           <span className="text-muted">Early-pay app: </span>
           <span className="font-semibold text-stopped">$1.50 to $9.74 fee per transfer</span>
           <span className="text-muted"> | Styca: </span>
@@ -82,7 +82,7 @@ export function Proof() {
       </section>
 
       {totals && (
-        <dl className="num mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">
+        <dl className="num mt-10 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-5">
           {[
             ["Hourly paychecks", totals.paychecks.toLocaleString("en-US")],
             ["Live pay payments", totals.ticks.toLocaleString("en-US")],
@@ -90,15 +90,15 @@ export function Proof() {
             ["Fees", usd(totals.feeCents)],
             ["Outside invoices paid", totals.externalPayouts.toLocaleString("en-US")],
           ].map(([k, v]) => (
-            <div key={k} className="bg-surface p-4">
+            <div key={k} className="bg-surface p-5">
               <dt className="text-sm text-muted">{k}</dt>
-              <dd className="mt-1 font-display text-2xl font-semibold">{v}</dd>
+              <dd className="amount mt-1 text-2xl">{v}</dd>
             </div>
           ))}
         </dl>
       )}
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Filter payments" className="flex flex-wrap gap-1">
           {(["all", "hour", "tick", "refill", "external"] as Filter[]).map((f) => (
             <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
@@ -114,8 +114,8 @@ export function Proof() {
       </div>
 
       {error && <p role="alert" className="mt-6 text-stopped">Could not load receipts: {error}</p>}
-      {!rows && !error && <div className="mt-6 h-64 animate-pulse rounded-lg bg-wash" aria-label="Loading receipts" />}
-      {rows && shown.length === 0 && <p className="mt-6 rounded-lg border border-dashed border-line p-6 text-muted">No payments of this kind yet.</p>}
+      {!rows && !error && <div className="mt-6 h-64 animate-pulse rounded-2xl bg-wash" aria-label="Loading receipts" />}
+      {rows && shown.length === 0 && <p className="mt-6 rounded-2xl border border-dashed border-line p-6 text-muted">No payments of this kind yet.</p>}
 
       {shown.length > 0 && (
         <>
@@ -142,13 +142,13 @@ export function Proof() {
             ))}
           </ol>
           {/* desktop: table */}
-          <div className="mt-6 hidden overflow-x-auto rounded-lg border border-line md:block">
+          <div className="mt-6 hidden overflow-x-auto rounded-2xl border border-line md:block">
             <table className="num w-full text-left text-sm">
               <caption className="sr-only">All payments, newest first</caption>
               <thead className="bg-wash text-muted">
                 <tr>
                   {["Time", "Shift", "What", "Amount", "Demo $", "Fee", "Settle", "End of hour to paid", "Payment hash", "Channel"].map((h) => (
-                    <th key={h} scope="col" className="px-3 py-2 font-semibold">{h}</th>
+                    <th key={h} scope="col" className="px-3 py-3 font-semibold">{h}</th>
                   ))}
                 </tr>
               </thead>

@@ -1,56 +1,69 @@
 @import "tailwindcss";
 
-/* Locked design tokens. Light is the default; dark follows the system unless a stored choice overrides it. */
+/* Figtree, self hosted (SIL Open Font License, see /fonts/Figtree-OFL.txt). Latin subset, variable weight. */
+@font-face {
+  font-family: "Figtree";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url("/fonts/figtree-latin-wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Design tokens. A calm white canvas with one green accent. Light is the default; dark follows the system unless a stored choice overrides it. */
 :root {
-  --bg: #fbf8f1;
+  --bg: #ffffff;
   --surface: #ffffff;
-  --text: #14213d;
-  --muted: #4b5563;
+  --text: #0e1512;
+  --muted: #4d5752;
   --paid: #0b6b45;
   --on-paid: #ffffff;
   --pending: #8a5300;
   --stopped: #b42318;
-  --border: #e4ded0;
-  --wash: #f3eee2;
-  --paid-wash: #e4f1ea;
+  --border: #e2e7e4;
+  --wash: #f5f7f6;
+  --paid-wash: #e7f3ed;
   --pending-wash: #f8ecd9;
-  --stopped-wash: #fbe7e4;
+  --stopped-wash: #fbe9e7;
+  --shadow: 0 1px 2px rgba(14, 21, 18, 0.04), 0 12px 32px rgba(14, 21, 18, 0.07);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0e1420;
-    --surface: #161e2e;
-    --text: #f3f0e8;
-    --muted: #a8b0be;
+    --bg: #0c110f;
+    --surface: #141b18;
+    --text: #f1f4f2;
+    --muted: #a5afaa;
     --paid: #4ed6a0;
-    --on-paid: #0e1420;
+    --on-paid: #0c110f;
     --pending: #f5b84b;
     --stopped: #ff8a80;
-    --border: #2a3446;
-    --wash: #1b2536;
-    --paid-wash: #15332b;
+    --border: #27312c;
+    --wash: #18201c;
+    --paid-wash: #14302a;
     --pending-wash: #3a2f1a;
     --stopped-wash: #3a2124;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.35);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0e1420;
-  --surface: #161e2e;
-  --text: #f3f0e8;
-  --muted: #a8b0be;
+  --bg: #0c110f;
+  --surface: #141b18;
+  --text: #f1f4f2;
+  --muted: #a5afaa;
   --paid: #4ed6a0;
-  --on-paid: #0e1420;
+  --on-paid: #0c110f;
   --pending: #f5b84b;
   --stopped: #ff8a80;
-  --border: #2a3446;
-  --wash: #1b2536;
-  --paid-wash: #15332b;
+  --border: #27312c;
+  --wash: #18201c;
+  --paid-wash: #14302a;
   --pending-wash: #3a2f1a;
   --stopped-wash: #3a2124;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
 }
 
@@ -68,10 +81,9 @@
   --color-paid-wash: var(--paid-wash);
   --color-pending-wash: var(--pending-wash);
   --color-stopped-wash: var(--stopped-wash);
-  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --radius-card: 10px;
+  --radius-card: 16px;
 }
 
 @layer base {
@@ -84,18 +96,24 @@ html {
 body {
   font-family: var(--font-sans);
   line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
   min-height: 100dvh;
   overflow-x: hidden;
 }
 
 h1,
 h2,
-h3 {
-  font-family: var(--font-display);
-  font-optical-sizing: auto;
-  letter-spacing: -0.01em;
-  line-height: 1.12;
+h3,
+h4 {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
   text-wrap: balance;
+}
+h1 {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
 }
 
 p {
@@ -105,6 +123,12 @@ p {
 .num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .hash {
@@ -156,9 +180,9 @@ a:not(.btn) {
   justify-content: center;
   gap: 0.5rem;
   min-height: 48px;
-  padding: 0 1.25rem;
-  border-radius: 8px;
-  font-weight: 600;
+  padding: 0 1.5rem;
+  border-radius: 9999px;
+  font-weight: 650;
   text-decoration: none;
   border: 1.5px solid transparent;
   cursor: pointer;
@@ -180,6 +204,13 @@ a:not(.btn) {
   color: var(--text);
   border-color: var(--border);
 }
+.btn-soft {
+  background: var(--wash);
+  color: var(--text);
+}
+.btn-soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wash) 80%, var(--text));
+}
 .btn-ghost:hover:not(:disabled) {
   border-color: var(--text);
 }
@@ -193,7 +224,7 @@ a:not(.btn) {
 }
 .btn-sm {
   min-height: 44px;
-  padding: 0 0.9rem;
+  padding: 0 1rem;
   font-size: 0.9375rem;
 }
 
@@ -203,11 +234,30 @@ a:not(.btn) {
   border-radius: var(--radius-card);
 }
 
+.card-raised {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+}
+
 .receipt {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   border-top: 3px solid var(--paid);
+}
+
+/* small uppercase-free label used above values */
+.label {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* quiet text link with an arrow, used next to a primary pill */
+.text-link {
+  font-weight: 650;
+  text-underline-offset: 4px;
 }
 
 .skip-link {

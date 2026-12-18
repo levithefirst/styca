@@ -30,8 +30,10 @@ for (const path of PAGES) {
 
 test("landing passes the 5 second test", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("For hourly workers and the shops that pay them")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Get paid for every hour you work");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid the moment each hour ends. No fees.");
+  await expect(page.getByText(/Workers pay \$0\.00, not the \$2\.99 to \$4\.99 per cash-out/)).toBeInViewport();
+  // the live payout card shows a real receipt or an honest empty state, never a made up one
+  await expect(page.getByRole("region", { name: /Hour \d+ paid|Waiting for the first paycheck/ })).toBeVisible();
   const cta = page.getByRole("link", { name: "Watch a live paycheck" }).first();
   await expect(cta).toBeInViewport();
   await expect(page.getByRole("link", { name: "See every receipt" })).toBeVisible();

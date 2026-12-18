@@ -63,21 +63,20 @@ export function Try() {
   const current = shift ? groups.find((g) => g.hour === fullHours + 1 && !g.done) : undefined;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pt-8 sm:px-6 sm:pt-12">
-      <p className="text-sm font-semibold text-paid">Worker view · real payments on CKB testnet</p>
-      <h1 className="mt-2 text-4xl sm:text-5xl">You are Maya.</h1>
-      <p className="mt-3 text-lg text-muted">
-        You make coffee at Maya's Cafe for $18.00 an hour (demo pay). Start your shift and watch every hour get paid the moment it ends.
-        Here one hour lasts {hourSec} seconds.
+    <div className="mx-auto max-w-2xl px-5 pt-12 sm:px-8 sm:pt-20">
+      <h1 className="text-5xl sm:text-6xl">You are Maya.</h1>
+      <p className="mt-5 text-lg leading-relaxed text-muted sm:text-xl">
+        You make coffee at Maya's Cafe for $18.00 an hour (demo pay). Start your shift and watch every hour get paid the moment it ends,
+        with real payments on CKB testnet. Here one hour lasts {hourSec} seconds.
       </p>
 
       {error && (
-        <div role="alert" className="mt-6 flex items-start gap-2 rounded-lg border border-stopped bg-stopped-wash p-4 text-stopped">
+        <div role="alert" className="mt-6 flex items-start gap-2 rounded-2xl border border-stopped bg-stopped-wash p-4 text-stopped">
           <Alert className="mt-0.5 shrink-0" /> <p>{error}</p>
         </div>
       )}
 
-      <section className="panel mt-6 p-5 sm:p-6" aria-label="Your shift">
+      <section className="card-raised mt-10 p-6 sm:p-8" aria-label="Your shift">
         {!shift ? (
           <>
             <p className="text-muted">Shift not started.</p>
@@ -97,7 +96,7 @@ export function Try() {
               <div className="h-full bg-paid" style={{ width: `${(inHour / shift.hourMs) * 100}%` }} />
             </div>
             <p className="mt-6 text-sm text-muted">In your pocket</p>
-            <p key={shift.earnedShannons} className="num bump font-display text-6xl font-semibold" aria-live="polite">{usd(shift.earnedCents)}</p>
+            <p key={shift.earnedShannons} className="amount bump text-6xl sm:text-7xl" aria-live="polite">{usd(shift.earnedCents)}</p>
             <p className="num text-muted">{ckb(shift.earnedShannons / 1e8)} · fees $0.00</p>
             {!ended && shift.tickMs > 0 && (
               <p className="num mt-3 flex items-center gap-1.5 text-sm text-paid">
@@ -119,16 +118,16 @@ export function Try() {
       </section>
 
       {shift && (
-        <section className="mt-6" aria-labelledby="mine-h">
-          <h2 id="mine-h" className="text-2xl">My paychecks</h2>
+        <section className="mt-14" aria-labelledby="mine-h">
+          <h2 id="mine-h" className="text-3xl">My paychecks</h2>
           <div className="mt-3 space-y-3">
-            {done.length === 0 && <p className="rounded-lg border border-dashed border-line p-4 text-muted">Your first paycheck lands when hour 1 ends.</p>}
+            {done.length === 0 && <p className="rounded-2xl border border-dashed border-line p-4 text-muted">Your first paycheck lands when hour 1 ends.</p>}
             {done.map((g) => <HourReceipt key={g.hour} shift={shift} g={g} compact />)}
           </div>
         </section>
       )}
 
-      <p className="mt-8 text-muted">
+      <p className="mt-10 text-muted">
         Want the employer side too, with the off switch? <Link to="/judges">Open the live demo</Link>.
       </p>
     </div>

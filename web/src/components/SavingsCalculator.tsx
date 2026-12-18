@@ -39,7 +39,7 @@ export function SavingsCalculator() {
   const saved = annualWorkerFees(w, s, f);
   const plan = planPerYear(w);
 
-  const field = "mt-1 block min-h-11 w-full rounded-md border border-line bg-surface px-3 text-ink";
+  const field = "mt-1 block min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-ink";
 
   return (
     <div className="panel p-4 sm:p-5" role="group" aria-labelledby={`${id}-h`}>
@@ -66,15 +66,15 @@ export function SavingsCalculator() {
         </div>
       </div>
       <dl className="num mt-4 grid gap-3 sm:grid-cols-3" aria-live="polite" aria-atomic="true" data-testid="calc-result">
-        <div className="rounded-md bg-wash p-3">
+        <div className="rounded-xl bg-wash p-3">
           <dt className="text-sm text-muted">Worker fees saved a year</dt>
           <dd className="text-xl font-semibold" data-testid="calc-saved">{money.format(saved)}</dd>
         </div>
-        <div className="rounded-md bg-wash p-3">
+        <div className="rounded-xl bg-wash p-3">
           <dt className="text-sm text-muted">Fees on Styca</dt>
           <dd className="text-xl font-semibold">{money.format(0)} per payout</dd>
         </div>
-        <div className="rounded-md bg-wash p-3">
+        <div className="rounded-xl bg-wash p-3">
           <dt className="text-sm text-muted">Flat subscription a year</dt>
           <dd className="text-xl font-semibold" data-testid="calc-plan">
             {plan ? money.format(plan.perYear) : "Custom, not set"}

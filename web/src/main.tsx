@@ -1,6 +1,5 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/fraunces";
 import "./styles.css";
 import { Layout } from "./components/Layout";
 import { RouterProvider, useRouter } from "./router";
